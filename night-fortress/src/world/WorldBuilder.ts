@@ -152,12 +152,13 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
 
     // Wallpaper skin: four planes just inside the stone walls, splitting the
     // wall that carries the doorway so the opening stays see-through.
-    const linerMat = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95, side: THREE.BackSide }));
-    const linerMatFront = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95 }));
+    const linerMat = track(
+      new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95, side: THREE.DoubleSide }),
+    );
     const inset = 0.05;
     const h = WALL - 0.02;
     const addPanel = (w: number, x: number, z: number, rotY: number): void => {
-      const panel = new THREE.Mesh(track(new THREE.PlaneGeometry(w, h)), rotY % Math.PI === 0 ? linerMatFront : linerMat);
+      const panel = new THREE.Mesh(track(new THREE.PlaneGeometry(w, h)), linerMat);
       panel.position.set(x, h / 2, z);
       panel.rotation.y = rotY;
       panel.receiveShadow = true;
@@ -284,7 +285,7 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
     // Floor lamp (real light source for the room).
     const lampX = doorwayOnNorth ? rect.minX + 1.1 : rect.minX + 1.1;
     const lampZ = doorwayOnNorth ? rect.minZ + 1.1 : rect.maxZ - 1.1;
-    const lamp = new THREE.PointLight(0xffb877, 7, 15, 1.7);
+    const lamp = new THREE.PointLight(0xffb877, 12, 16, 1.6);
     lamp.position.set(lampX, 2.35, lampZ);
     lamp.castShadow = false;
     root.add(lamp);
@@ -473,23 +474,8 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
   if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
   root.add(wallMesh);
 
-  // Timber posts in the four corridor corners give the space some depth.
-  const postMat = track(standard(0x2a1d18, { roughness: 0.95 }));
-  const postGeo = track(new THREE.BoxGeometry(0.26, WALL, 0.26));
-  for (const [x, z] of [
-    [-4.2, -4.2],
-    [4.2, -4.2],
-    [-4.2, 4.2],
-    [4.2, 4.2],
-  ]) {
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(x, WALL / 2, z);
-    post.castShadow = true;
-    root.add(post);
-    physics.addStaticBox({ x, y: WALL / 2, z }, { x: 0.16, y: WALL / 2, z: 0.16 });
-  }
 
-  // Corridor props: barrels, crates, sconces, boarded windows.
+  // Corridor props: barrels, sconces, boarded windows.
   const barrelMat = track(standard(0x6b4a30, { map: track(crateTexture()), roughness: 0.9 }));
   const barrelGeo = track(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 12));
   const corridorProps: [number, number][] = [
@@ -511,13 +497,16 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
   const flameMat = track(
     new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xff8a2a, emissiveIntensity: 3.4 }),
   );
+  // Mounted flush against the corridor walls (walls sit at z = ±3 and x = ±3).
   const sconcePositions: [number, number, number][] = [
-    [-10, 2.3, 6.6],
-    [10, 2.3, 6.6],
-    [-10, 2.3, -6.6],
-    [10, 2.3, -6.6],
-    [0, 2.3, 15.2],
-    [0, 2.3, -15.2],
+    [-11, 2.3, -2.86],
+    [11, 2.3, -2.86],
+    [-11, 2.3, 2.86],
+    [11, 2.3, 2.86],
+    [-2.86, 2.3, -11],
+    [2.86, 2.3, -11],
+    [-2.86, 2.3, 11],
+    [2.86, 2.3, 11],
   ];
   for (const [x, y, z] of sconcePositions) {
     const bracket = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 0.5, 0.12)), sconceMat);
@@ -545,15 +534,15 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
     win.position.set(x, y, z);
     win.rotation.y = rotY;
     root.add(win);
-    const glow = new THREE.PointLight(0x6f93c8, 4.5, 12, 1.8);
+    const glow = new THREE.PointLight(0x6f93c8, 9, 14, 1.7);
     glow.position.set(x * 0.92, y + 0.4, z * 0.92);
     root.add(glow);
   }
 
   // ---------- global lighting ----------
-  const hemi = new THREE.HemisphereLight(0x4a5f80, 0x0b0a10, 0.55);
+  const hemi = new THREE.HemisphereLight(0x4a5f80, 0x0b0a10, 0.85);
   scene.add(hemi);
-  const moon = new THREE.DirectionalLight(0x9fb6e0, 0.75);
+  const moon = new THREE.DirectionalLight(0x9fb6e0, 1.35);
   moon.position.set(-26, 34, 18);
   moon.castShadow = true;
   moon.shadow.mapSize.set(GAME_CONFIG.render.shadowMapSize, GAME_CONFIG.render.shadowMapSize);
@@ -618,7 +607,7 @@ export function buildWorld(scene: THREE.Scene, level: LevelGrid, physics: Physic
         const lamp = rooms[i].lamp;
         const scale = rooms[i].lightScale;
         lamp.intensity =
-          (6.4 + Math.sin(elapsed * 3.1 + i * 2.1) * 0.5 + Math.sin(elapsed * 7.7 + i) * 0.22) * scale;
+          (11 + Math.sin(elapsed * 3.1 + i * 2.1) * 0.9 + Math.sin(elapsed * 7.7 + i) * 0.4) * scale;
       }
     },
     dispose() {

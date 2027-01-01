@@ -155,7 +155,7 @@ export class Player {
     lantern.position.set(0.02, -0.52, 0.06);
     rightArm.add(lantern);
 
-    const light = new THREE.PointLight(0xffc887, 9, 12, 1.7);
+    const light = new THREE.PointLight(0xffc887, 14, 13, 1.6);
     light.position.set(0, 1.1, 0.2);
     this.lanternLight = light;
 
@@ -253,7 +253,7 @@ export class Player {
       this.torso.rotation.z = Math.sin(phase) * 0.03 * swing;
     }
     if (this.lanternLight) {
-      this.lanternLight.intensity = 8.2 + Math.sin(performance.now() * 0.004) * 0.8 + (this.grounded ? 0 : 0.6);
+      this.lanternLight.intensity = 13 + Math.sin(performance.now() * 0.004) * 1.1 + (this.grounded ? 0 : 0.8);
     }
   }
 

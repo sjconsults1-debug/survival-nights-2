@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { GAME_CONFIG } from './config/gameConfig';
 import { Physics } from './engine/Physics';
 import { InputManager, type ActionName, type LookDelta } from './engine/InputManager';
+import { clampDelta, planSteps } from './engine/GameLoop';
 import { ThirdPersonCamera } from './engine/ThirdPersonCamera';
 import { Player } from './entities/Player';
 import { LevelGrid } from './world/level';
@@ -212,7 +213,8 @@ export class Game {
     this.rafId = requestAnimationFrame(this.frame);
     const rawDelta = this.lastTime === 0 ? 0 : (time - this.lastTime) / 1000;
     this.lastTime = time;
-    const delta = Math.min(Math.max(rawDelta, 0), 0.1);
+    // A long hitch (tab switch, GC pause) must not warp the simulation.
+    const delta = clampDelta(rawDelta);
 
     if (this.input.consume('pause')) this.togglePause();
 
@@ -220,14 +222,10 @@ export class Game {
       this.applyLook(this.input.takeLookDelta());
       this.rig.zoom(this.input.takeZoomDelta());
       this.syncActions();
-      this.accumulator = Math.min(this.accumulator + delta, GAME_CONFIG.physicsStep * GAME_CONFIG.maxSubSteps);
-      let steps = 0;
-      while (this.accumulator >= GAME_CONFIG.physicsStep && steps < GAME_CONFIG.maxSubSteps) {
-        this.fixedStep();
-        this.accumulator -= GAME_CONFIG.physicsStep;
-        steps++;
-      }
-      const alpha = this.accumulator / GAME_CONFIG.physicsStep;
+      const plan = planSteps(this.accumulator, delta);
+      this.accumulator = plan.accumulator;
+      for (let step = 0; step < plan.steps; step++) this.fixedStep();
+      const alpha = plan.alpha;
       this.player.sync(alpha);
       this.rig.update(delta, this.player.root.position);
       this.handleFootsteps(delta);

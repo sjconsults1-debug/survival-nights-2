@@ -94,14 +94,12 @@ export class InputManager {
     // Mouse look: pointer lock when available, click-drag otherwise.
     this.on(this.canvas, 'pointerdown', (e: PointerEvent) => {
       this.hasInteracted = true;
-      if (e.pointerType === 'mouse') {
-        if (!this.pointerLocked && this.canvas.requestPointerLock) {
-          const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-          if (result && typeof result.catch === 'function') result.catch(() => undefined);
-        }
-        return;
+      if (e.pointerType === 'mouse' && !this.pointerLocked && this.canvas.requestPointerLock) {
+        const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (result && typeof result.catch === 'function') result.catch(() => undefined);
       }
-      // Touch/mouse-pen drag anywhere on the canvas rotates the camera.
+      // Drag-anywhere look. Pointer lock (when granted) takes over on mousemove,
+      // and this path covers browsers/iframes that refuse the lock.
       if (this.lookPointer === null) {
         this.lookPointer = e.pointerId;
         this.lookPointerPos = { x: e.clientX, y: e.clientY };

@@ -26,7 +26,7 @@ npm run dev        # http://localhost:5174  (the 2D prototype stays on 5173)
 | --- | --- |
 | `npm run dev` | Vite dev server on port **5174**, bound to `0.0.0.0` |
 | `npm run build` | `tsc --noEmit` type-check, then a production build into `dist/` |
-| `npm test` | Vitest: 96 tests (physics, camera, level, rooms, HUD, input, page) |
+| `npm test` | Vitest: 104 tests (physics, camera, level, rooms, HUD, input, loop, page) |
 | `npm run scene` | Headless scene preview → `docs/preview-*.png` |
 | `npm run preview` | Serve the production build on port 4174 |
 
@@ -58,6 +58,11 @@ are handled.
   cobwebs, blood decals, floating dust — all generated at runtime.
 - Every wall cell and prop gets a static Rapier collider; the map is fully
   connected (verified by breadth-first search in `tests/level.test.ts`).
+
+**Timing** (`src/engine/GameLoop.ts`)
+- Fixed 1/60 s physics steps with an interpolation factor for rendering, capped
+  catch-up (max 5 steps) and a clamped frame delta, so a tab switch cannot
+  teleport the player. Pure functions, unit-tested.
 
 **Physics** (`src/engine/Physics.ts`)
 - Rapier 3D, fixed 1/60 s timestep, kinematic character controller with autostep,
@@ -95,7 +100,7 @@ No browser is available in this environment, so verification is layered and
 honest about what it can prove:
 
 1. `npx tsc --noEmit` — strict TypeScript, zero errors.
-2. `npm test` — 96 tests, including the real Rapier world: walls block the
+2. `npm test` — 104 tests, including the real Rapier world: walls block the
    player, doorways pass, gravity lands, jumps arc, walls are not tunnelled at
    20 FPS, the camera pulls in, rooms cannot be double-claimed.
 3. `npm run build` — production bundle builds.
@@ -126,15 +131,15 @@ night-fortress/
 │   ├── main.ts              # boot, menus, error surface
 │   ├── Game.ts              # loop, fixed-step accumulator, interactions
 │   ├── config/gameConfig.ts # every tunable number in one place
-│   ├── engine/              # Physics (Rapier), InputManager, ThirdPersonCamera
-│   │                        # (the fixed-step loop itself lives in Game.ts)
+│   ├── engine/              # Physics (Rapier), GameLoop scheduling, InputManager,
+│   │                        # ThirdPersonCamera
 │   ├── entities/Player.ts   # character controller + model + animation
 │   ├── systems/RoomSystem.ts# claiming rules and room state
 │   ├── world/               # level grid, procedural textures, world builder
 │   ├── ui/Hud.ts            # DOM UI, no game logic
 │   ├── audio/AudioManager.ts
 │   └── style.css
-├── tests/                   # 96 Vitest tests across 9 files
+├── tests/                   # 104 Vitest tests across 10 files
 ├── tools/                   # software renderer + headless scene preview
 └── docs/                    # generated preview images
 ```
