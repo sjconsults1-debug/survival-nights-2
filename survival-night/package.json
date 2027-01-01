@@ -1,0 +1,22 @@
+{
+  "name": "survival-night",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Survival Night — top-down cartoon-horror survival, room building and tower defence",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5175",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4175",
+    "test": "vitest run",
+    "shots": "vite-node tools/preview.ts"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.10.2",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}

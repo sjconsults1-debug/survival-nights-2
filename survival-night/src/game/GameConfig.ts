@@ -1,0 +1,489 @@
+/**
+ * Every balance number, name and colour in the game lives here so the whole
+ * design can be retuned (or replaced by the real game's values) in one place.
+ * Values marked "spec" come from the reference video; the rest are proposed
+ * balance for the web version.
+ */
+
+export const TILE = 30;
+export const SIM_STEP = 1 / 20; // fixed simulation update (§19)
+export const VIEW = { width: 420, height: 760 };
+
+export const PALETTE = {
+  background: '#06070a',
+  void: '#040507',
+  corridor: '#2a2a27',
+  corridorAlt: '#32322d',
+  roomFloor: '#38443c',
+  roomFloorAlt: '#3f4d44',
+  roomLight: 'rgba(150, 210, 170, 0.06)',
+  wall: '#16181c',
+  wallTop: '#22262c',
+  wallEdge: '#07080a',
+  outline: '#05060a',
+  gold: '#d9a441',
+  goldDark: '#8a6420',
+  energy: '#59b8ff',
+  shard: '#b98bf0',
+  green: '#6fe08b',
+  red: '#e0464b',
+  redDark: '#7b1f24',
+  shield: '#4f9de8',
+  repair: '#5fd07a',
+  panel: '#11131a',
+  panelEdge: '#2a2d38',
+  text: '#e8e2d2',
+  textDim: '#9b968a',
+  selected: '#6fe08b',
+  hpBack: '#1b1d22',
+  blood: '#8d2027',
+} as const;
+
+// ---------------------------------------------------------------------------
+// Players
+// ---------------------------------------------------------------------------
+
+export const PLAYER_COUNT = 6;
+
+export const PLAYER = {
+  name: 'You',
+  hp: 100,
+  radius: 0.33,
+  speed: 4.2,
+  runSpeed: 6.2,
+  acceleration: 26,
+  /** Gold the player starts with so the first tower is affordable (spec: Ballista I = 8). */
+  startingGold: 60,
+  startingEnergy: 0,
+  startingShards: 0,
+} as const;
+
+export interface PlayerNameDef {
+  name: string;
+  skin: string;
+  hair: string;
+  cloth: string;
+  trim: string;
+}
+
+/** Original survivor cast (the reference roster is not copied). */
+export const SURVIVORS: PlayerNameDef[] = [
+  { name: 'You', skin: '#e7bf9f', hair: '#2a1a14', cloth: '#2f6f76', trim: '#b5423f' },
+  { name: 'Corvin', skin: '#d9b394', hair: '#3c2a1d', cloth: '#5b4a7a', trim: '#d9a441' },
+  { name: 'Marrow', skin: '#c9a78d', hair: '#1d1a17', cloth: '#7a4340', trim: '#8fb0c8' },
+  { name: 'Vesper', skin: '#e3c3a6', hair: '#6b3a2a', cloth: '#3f5b4a', trim: '#c9a35c' },
+  { name: 'Lumen', skin: '#eccdb0', hair: '#d7c9a8', cloth: '#40566f', trim: '#e0e5ec' },
+  { name: 'Ash', skin: '#bfa08c', hair: '#221d24', cloth: '#4a3f52', trim: '#8d2027' },
+];
+
+// ---------------------------------------------------------------------------
+// Beds (gold generation) — spec §6
+// ---------------------------------------------------------------------------
+
+export interface BedLevel {
+  id: string;
+  name: string;
+  /** Gold per second. */
+  income: number;
+  /** Cost in gold to reach this level from the previous one. */
+  upgradeCost: number;
+  /** Door level required before this bed can be built/upgraded. */
+  requiresDoorLevel: number;
+}
+
+export const BED_LEVELS: BedLevel[] = [
+  { id: 'damp', name: 'Damp Cot', income: 2, upgradeCost: 0, requiresDoorLevel: 1 },
+  { id: 'rusty', name: 'Rusty Cot', income: 4, upgradeCost: 25, requiresDoorLevel: 2 },
+  { id: 'torn', name: 'Torn Bed', income: 8, upgradeCost: 60, requiresDoorLevel: 2 },
+  { id: 'standard', name: 'Standard Bed', income: 16, upgradeCost: 120, requiresDoorLevel: 3 },
+  { id: 'premium', name: 'Premium Comfort Bed', income: 32, upgradeCost: 200, requiresDoorLevel: 4 },
+  { id: 'royal', name: 'Royal Dream Bed', income: 64, upgradeCost: 400, requiresDoorLevel: 5 },
+];
+
+// ---------------------------------------------------------------------------
+// Doors — spec §7
+// ---------------------------------------------------------------------------
+
+export interface DoorLevel {
+  name: string;
+  hp: number;
+  upgradeCost: number;
+}
+
+export const DOOR_LEVELS: DoorLevel[] = [
+  { name: 'Basic Door', hp: 500, upgradeCost: 0 },
+  { name: 'Iron Door II', hp: 1200, upgradeCost: 100 },
+  { name: 'Iron Door III', hp: 2500, upgradeCost: 250 },
+  { name: 'Reinforced Door', hp: 5000, upgradeCost: 600 },
+  { name: 'Advanced Security Door', hp: 10000, upgradeCost: 1500 },
+];
+
+// ---------------------------------------------------------------------------
+// Buildings — spec §8, §9, §10, §11
+// ---------------------------------------------------------------------------
+
+export type TowerId =
+  | 'ballista'
+  | 'cannon'
+  | 'moon'
+  | 'repairBench'
+  | 'radar'
+  | 'scripture'
+  | 'devilsBook'
+  | 'mimic'
+  | 'aegis'
+  | 'spiderNet';
+
+export type BuildCategory = 'Basics' | 'Earn Gold' | 'High Tech' | 'Cool Tech' | 'Workshop';
+
+export interface TowerLevelDef {
+  name: string;
+  /** Damage per shot (0 for non-combat buildings). */
+  damage: number;
+  /** Range in tiles (0 for non-combat buildings). */
+  range: number;
+  fireRate: number;
+  upgradeCost: number;
+}
+
+export interface TowerDef {
+  id: TowerId;
+  name: string;
+  category: BuildCategory;
+  description: string;
+  /** Gold cost; 0 means it is paid for with energy. */
+  goldCost: number;
+  energyCost: number;
+  levelRequiresDoor: number;
+  /** Technology requirement: another building that must already exist. */
+  requiresBuilding?: TowerId;
+  levels: TowerLevelDef[];
+}
+
+export const TOWERS: Record<TowerId, TowerDef> = {
+  ballista: {
+    id: 'ballista',
+    name: 'Ballista',
+    category: 'Basics',
+    description: 'Automatic bolts. Reliable damage at short range.',
+    goldCost: 8,
+    energyCost: 0,
+    levelRequiresDoor: 1,
+    levels: [
+      { name: 'Ballista I', damage: 4, range: 4, fireRate: 1.1, upgradeCost: 16 },
+      { name: 'Ballista II', damage: 8, range: 4.5, fireRate: 1.2, upgradeCost: 40 },
+      { name: 'Ballista III', damage: 16, range: 5, fireRate: 1.3, upgradeCost: 90 },
+    ],
+  },
+  cannon: {
+    id: 'cannon',
+    name: 'Cannon',
+    category: 'Basics',
+    description: 'Heavy shells. Needs Moon Energy before it can be built.',
+    goldCost: 120,
+    energyCost: 0,
+    levelRequiresDoor: 2,
+    requiresBuilding: 'moon',
+    levels: [
+      { name: 'Cannon I', damage: 32, range: 5, fireRate: 0.7, upgradeCost: 176 },
+      { name: 'Cannon II', damage: 64, range: 6, fireRate: 0.8, upgradeCost: 320 },
+    ],
+  },
+  moon: {
+    id: 'moon',
+    name: 'Moon Energy',
+    category: 'Earn Gold',
+    description: 'Condenses dream light into energy for advanced workshops.',
+    goldCost: 200,
+    energyCost: 0,
+    levelRequiresDoor: 1,
+    levels: [
+      { name: 'Moon Energy I', damage: 0, range: 0, fireRate: 0, upgradeCost: 400 },
+      { name: 'Moon Energy II', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 },
+    ],
+  },
+  repairBench: {
+    id: 'repairBench',
+    name: 'Repair Bench',
+    category: 'Workshop',
+    description: 'Slowly rebuilds your door without you lifting a finger.',
+    goldCost: 0,
+    energyCost: 64,
+    levelRequiresDoor: 1,
+    levels: [
+      { name: 'Repair Bench I', damage: 0, range: 0, fireRate: 0, upgradeCost: 120 },
+      { name: 'Repair Bench II', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 },
+    ],
+  },
+  radar: {
+    id: 'radar',
+    name: 'Defence Radar',
+    category: 'High Tech',
+    description: 'Turret range +50% while it stands.',
+    goldCost: 0,
+    energyCost: 150,
+    levelRequiresDoor: 1,
+    requiresBuilding: 'moon',
+    levels: [{ name: 'Defence Radar', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 }],
+  },
+  scripture: {
+    id: 'scripture',
+    name: 'Scripture',
+    category: 'High Tech',
+    description: 'Turret attack speed +50%.',
+    goldCost: 0,
+    energyCost: 150,
+    levelRequiresDoor: 1,
+    requiresBuilding: 'moon',
+    levels: [{ name: 'Scripture', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 }],
+  },
+  devilsBook: {
+    id: 'devilsBook',
+    name: "Devil's Book",
+    category: 'High Tech',
+    description: 'Turrets fire faster the closer the Dream Hunter gets.',
+    goldCost: 0,
+    energyCost: 220,
+    levelRequiresDoor: 1,
+    requiresBuilding: 'moon',
+    levels: [{ name: "Devil's Book", damage: 0, range: 0, fireRate: 0, upgradeCost: 0 }],
+  },
+  mimic: {
+    id: 'mimic',
+    name: 'Mimic',
+    category: 'Cool Tech',
+    description: 'Cheap chest that turns into a random building once placed.',
+    goldCost: 10,
+    energyCost: 0,
+    levelRequiresDoor: 1,
+    levels: [{ name: 'Mimic', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 }],
+  },
+  aegis: {
+    id: 'aegis',
+    name: 'Aegis',
+    category: 'Cool Tech',
+    description: 'Door plating and a longer shield.',
+    goldCost: 0,
+    energyCost: 180,
+    levelRequiresDoor: 1,
+    requiresBuilding: 'moon',
+    levels: [{ name: 'Aegis', damage: 0, range: 0, fireRate: 0, upgradeCost: 0 }],
+  },
+  spiderNet: {
+    id: 'spiderNet',
+    name: 'Spider Net',
+    category: 'Workshop',
+    description: 'Webs the corridor: the Dream Hunter crawls near your door.',
+    goldCost: 0,
+    energyCost: 120,
+    levelRequiresDoor: 1,
+    requiresBuilding: 'moon',
+    levels: [{ name: 'Spider Net', damage: 0, range: 6, fireRate: 0, upgradeCost: 0 }],
+  },
+};
+
+export const TOWER_ORDER: TowerId[] = [
+  'ballista',
+  'cannon',
+  'moon',
+  'repairBench',
+  'radar',
+  'scripture',
+  'devilsBook',
+  'mimic',
+  'aegis',
+  'spiderNet',
+];
+
+export const MOON_ENERGY_PER_SECOND = [2, 4];
+
+/** Buildings a Mimic can become, and the weights used to pick one. */
+export const MIMIC_TABLE: { id: TowerId; weight: number; level: number }[] = [
+  { id: 'ballista', weight: 40, level: 1 },
+  { id: 'moon', weight: 15, level: 1 },
+  { id: 'repairBench', weight: 20, level: 1 },
+  { id: 'radar', weight: 12, level: 1 },
+  { id: 'scripture', weight: 13, level: 1 },
+];
+
+// ---------------------------------------------------------------------------
+// Combat modifiers — spec §11
+// ---------------------------------------------------------------------------
+
+export const MODIFIERS = {
+  radarRangeBonus: 0.5,
+  scriptureFireRateBonus: 0.5,
+  devilsBookMaxBonus: 0.8,
+  devilsBookFullBonusRange: 5,
+  repairBenchHpPerSecond: 25,
+  spiderNetSlow: 0.35,
+  spiderNetRange: 6,
+  aegisDoorReduction: 0.15,
+  aegisShieldBonus: 0.5,
+  /** Projectile travel speed in tiles per second (visual + travel time). */
+  projectileSpeed: 14,
+} as const;
+
+export const REPAIR = {
+  /** HP restored by one Fix press. */
+  amount: 420,
+  /** The repair is applied over this many seconds (a channel, not an instant heal). */
+  duration: 4,
+  cooldown: 18,
+} as const;
+
+export const SHIELD = {
+  duration: 6,
+  cooldown: 40,
+  /** Door + player damage multiplier while active. */
+  damageMultiplier: 0.2,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Dream Hunter — spec §12
+// ---------------------------------------------------------------------------
+
+export const MONSTER = {
+  name: 'Dream Hunter',
+  baseHp: 900,
+  hpPerLevel: 450,
+  baseDoorDamage: 55,
+  doorDamagePerLevel: 18,
+  basePlayerDamage: 14,
+  playerDamagePerLevel: 4,
+  attackInterval: 1.4,
+  minAttackInterval: 0.55,
+  speed: 2.6,
+  speedPerLevel: 0.18,
+  /** Seconds of door beating before it gives up and hunts elsewhere. */
+  patrolSeconds: 42,
+  /** After escaping it heals to this fraction of max HP and gains a level. */
+  escapeHealFraction: 0.5,
+  /** Escape when its health drops below this fraction. */
+  fleeThreshold: 0.22,
+  rewardGold: 120,
+  rewardShards: 2,
+  portal: { x: 26, y: 2 },
+} as const;
+
+export function monsterStats(level: number): {
+  maxHp: number;
+  doorDamage: number;
+  playerDamage: number;
+  attackInterval: number;
+  speed: number;
+} {
+  const step = Math.max(0, level - 1);
+  return {
+    maxHp: MONSTER.baseHp + MONSTER.hpPerLevel * step,
+    doorDamage: MONSTER.baseDoorDamage + MONSTER.doorDamagePerLevel * step,
+    playerDamage: MONSTER.basePlayerDamage + MONSTER.playerDamagePerLevel * step,
+    attackInterval: Math.max(MONSTER.minAttackInterval, MONSTER.attackInterval - 0.1 * step),
+    speed: MONSTER.speed + MONSTER.speedPerLevel * step,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Dream Shop — spec §16
+// ---------------------------------------------------------------------------
+
+export type ShopItemId =
+  | 'exorcismBell'
+  | 'vampireStatue'
+  | 'refrigerator'
+  | 'atm'
+  | 'spiderNet'
+  | 'aegis'
+  | 'repairBench';
+
+export interface ShopItemDef {
+  id: ShopItemId;
+  name: string;
+  description: string;
+  price: number;
+  category: 'High Tech' | 'Cool Tech' | 'Workshop';
+}
+
+export const SHOP_ITEMS: ShopItemDef[] = [
+  {
+    id: 'exorcismBell',
+    name: 'Exorcism Bell',
+    description: '25% chance to stun the Dream Hunter each time it strikes your door.',
+    price: 20,
+    category: 'Cool Tech',
+  },
+  {
+    id: 'vampireStatue',
+    name: 'Vampire Statue',
+    description: 'Reflects 25% of the damage it deals to your door back at it.',
+    price: 50,
+    category: 'High Tech',
+  },
+  {
+    id: 'refrigerator',
+    name: 'Refrigerator',
+    description: 'Chills the hunter: its attacks on your door are 25% slower.',
+    price: 30,
+    category: 'Workshop',
+  },
+  {
+    id: 'atm',
+    name: 'ATM',
+    description: 'Earns 6 gold every time the Dream Hunter hits your door.',
+    price: 10,
+    category: 'Workshop',
+  },
+  {
+    id: 'spiderNet',
+    name: 'Spider Net',
+    description: 'Webs the corridor: the hunter moves 35% slower near your room.',
+    price: 50,
+    category: 'Workshop',
+  },
+  {
+    id: 'aegis',
+    name: 'Aegis',
+    description: 'Door takes 15% less damage and your shield lasts 50% longer.',
+    price: 50,
+    category: 'High Tech',
+  },
+  {
+    id: 'repairBench',
+    name: 'Repair Bench',
+    description: 'Unlocks the repair bench building in the workshop.',
+    price: 10,
+    category: 'Workshop',
+  },
+];
+
+export const SHOP_EFFECTS = {
+  exorcismBellChance: 0.25,
+  exorcismBellStun: 2,
+  vampireReflect: 0.25,
+  refrigeratorAttackSlow: 0.25,
+  atmGold: 6,
+  spiderNetSlow: 0.35,
+  aegisDoorReduction: 0.15,
+  aegisShieldBonus: 0.5,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Match — spec §20
+// ---------------------------------------------------------------------------
+
+export const MATCH = {
+  /** Seconds before the Dream Hunter first appears. */
+  countdown: 21,
+  /** Shards awarded for each survivor that is eliminated. */
+  shardPerElimination: 3,
+  /** Bots think this often (seconds). */
+  botThinkInterval: 1.5,
+  /** Seconds before a felled or escaped Dream Hunter returns, stronger. */
+  respawnDelay: 6,
+} as const;
+
+export const CAMERA = {
+  smoothing: 8,
+  /** Camera keeps the player slightly below centre so more of the room is visible ahead. */
+  offsetY: 40,
+} as const;
