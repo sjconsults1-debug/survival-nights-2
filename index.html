@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0810" />
+    <meta
+      name="description"
+      content="Survival Nights — claim a room, sleep for gold, build turrets and traps, and outlast the monsters."
+    />
+    <title>Survival Nights — Room Escape</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage" class="locked">
+        <header id="topbar">
+          <div class="brand">
+            <span class="brand-kicker" id="night-label">NIGHT 1</span>
+            <span class="brand-title">SURVIVAL NIGHTS</span>
+          </div>
+          <div class="top-right">
+            <div class="gold-pill" title="Gold">
+              <span class="coin" aria-hidden="true">$</span>
+              <span id="gold">80</span>
+              <span class="income" id="income">+3.4/s</span>
+            </div>
+            <button id="btn-pause" class="icon-btn" aria-label="Pause">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="allies" aria-label="Teammates"></div>
+
+        <div id="canvas-wrap">
+          <canvas id="game" aria-label="Your room and the haunted house corridors"></canvas>
+          <div id="banner" class="banner" role="status" aria-live="polite"></div>
+          <div id="toasts" class="toasts"></div>
+          <div id="hint" class="hint hidden"></div>
+          <div id="panel" class="panel hidden"></div>
+
+          <div id="overlay-start" class="overlay">
+            <div class="overlay-inner">
+              <p class="kicker">ROOM ESCAPE</p>
+              <h1 class="game-title">SURVIVAL<br />NIGHTS</h1>
+              <p class="pitch">
+                Claim a room. Sleep for gold. Turn that gold into turrets, traps and a
+                stronger door — then outlast the night.
+              </p>
+              <ul class="rules">
+                <li><b>Sleep</b> on the bed to bank gold.</li>
+                <li><b>Build</b> on the glowing slots in your room.</li>
+                <li><b>Survive</b> the wave — if the door breaks, you are monster food.</li>
+              </ul>
+              <button id="btn-play" class="big-btn">START THE NIGHT</button>
+              <div class="overlay-foot">
+                <span id="best-record">BEST: WAVE 0</span>
+                <button id="btn-sound" class="link-btn" aria-label="Toggle sound">SOUND: ON</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="overlay-over" class="overlay hidden">
+            <div class="overlay-inner">
+              <p class="kicker danger">NIGHT OVER</p>
+              <h1 class="game-title danger">YOU<br />DIED</h1>
+              <p id="over-sub" class="pitch">The door gave way at wave 1.</p>
+              <div class="stats-grid" id="over-stats"></div>
+              <button id="btn-revive" class="big-btn revive">SECOND WIND</button>
+              <p id="revive-note" class="revive-note">Free once per run — the future rewarded-ad slot</p>
+              <button id="btn-retry" class="big-btn">TRY AGAIN</button>
+              <button id="btn-menu" class="link-btn">BACK TO TITLE</button>
+            </div>
+          </div>
+
+          <div id="overlay-pause" class="overlay hidden">
+            <div class="overlay-inner">
+              <p class="kicker">PAUSED</p>
+              <h1 class="game-title small">TAKE A BREATH</h1>
+              <button id="btn-resume" class="big-btn">RESUME</button>
+              <button id="btn-pause-mute" class="link-btn">SOUND: ON</button>
+              <button id="btn-restart" class="link-btn">RESTART NIGHT</button>
+            </div>
+          </div>
+        </div>
+
+        <footer id="dock">
+          <div class="statline">
+            <div class="stat-chip">
+              <span class="stat-label" id="phase-label">BUILD 0:30</span>
+              <span class="stat-value" id="wave-label">WAVE 1</span>
+              <div class="bar"><i id="timer-fill"></i></div>
+            </div>
+            <div class="stat-chip door">
+              <span class="stat-label">DOOR</span>
+              <span class="stat-value"><b id="door-hp">280</b>/<span id="door-max">280</span></span>
+              <div class="bar hp"><i id="door-fill"></i></div>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="btn-bed" class="dock-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 18v-7h18v7M3 18v2M21 18v2M5 11V8h6v3" />
+              </svg>
+              <span class="dock-label">BED <i id="bed-level">LV1</i></span>
+              <span class="dock-cost" id="bed-cost">55</span>
+            </button>
+            <button id="btn-door" class="dock-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 3h12v18H6zM14.5 12h.01" />
+              </svg>
+              <span class="dock-label">DOOR <i id="door-level">LV1</i></span>
+              <span class="dock-cost" id="door-cost">70</span>
+            </button>
+            <button id="btn-sleep" class="dock-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+              </svg>
+              <span class="dock-label">SLEEP</span>
+              <span class="dock-cost" id="sleep-rate">+3.4/s</span>
+            </button>
+            <button id="btn-ready" class="dock-btn primary">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20l6-6M13 3l8 8-9 9H6v-6z" />
+              </svg>
+              <span class="dock-label">START</span>
+              <span class="dock-cost" id="ready-timer">0:30</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

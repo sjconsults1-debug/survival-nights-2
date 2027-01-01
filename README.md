@@ -1,2 +1,143 @@
-# survival-nights-2
-a game for testing
+# Survival Nights — playable prototype
+
+A browser-playable prototype of the **room-based survival tower-defense** loop from the
+*Survival Night: Room Escape* design blueprint in this repo (see
+[`docs/DESIGN.md`](docs/DESIGN.md)): claim a room, **sleep for gold**, turn that gold into
+turrets, traps and a stronger door, then outlast the night.
+
+Everything renders from code — no sprites, fonts or audio assets are shipped — so the whole
+game is ~75 kB of JavaScript and runs offline once built.
+
+![Build phase](docs/preview-build.png)
+![Wave phase](docs/preview-wave.png)
+
+## Night Fortress — the 3D game
+
+The 3D follow-up lives in [`night-fortress/`](night-fortress/README.md): a
+third-person Three.js + Rapier build with a haunted four-room house, a proper
+character controller and a collision-aware camera. It is developed in phases and
+currently covers **Phase 1** (world, movement, camera, physics, room claiming).
+
+```bash
+cd night-fortress
+npm install
+npm run dev          # http://localhost:5174 (the 2D prototype stays on 5173)
+```
+
+## Play
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Production build / preview:
+
+```bash
+npm run build        # type-check + bundle into dist/
+npm run preview      # serves dist/ on :4173
+```
+
+Tests and the art preview generator:
+
+```bash
+npm test             # 17 tests: map, pathfinding, economy, balance sim, DOM boot
+npm run art          # re-renders docs/preview-*.png from the real renderer
+```
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Build / inspect | Tap a glowing slot in your room, or a dashed plate in the corridor |
+| Sleep / wake | `SLEEP` in the dock, or tap the bed |
+| Upgrade bed / door | Dock buttons, or tap the furniture itself |
+| Start the wave early | `START` in the dock (Space / Enter) |
+| Pause | `⏸` in the header, or Escape |
+| Keyboard shortcuts | `S` sleep, `B` bed, `D` door, `Space` start wave |
+
+## The loop, in numbers
+
+| Thing | Behaviour |
+| --- | --- |
+| Gold | Bed makes 3.4 g/s awake (18 % trickle), **2.6× while asleep**; kills and wave clears pay too |
+| Build phase | 30 s at wave 1, −0.9 s per wave, floor of 18 s; starting a wave early pays a bonus |
+| Doors | Two doors share one integrity pool (280 HP at level 1, +190/+55 quadratic curve) |
+| Turrets | Nailgun → Cannon (wave 2) → Cryo (wave 3) → Tesla Coil (wave 5), 10 levels each |
+| Traps | Spike plate → Shock floor (wave 3), placed in the corridors outside each door |
+| Monsters | Shambler / Stalker / Brute (w3) / Wraith (w4, flies over traps) / Devourer boss (every 5th) |
+| Scaling | Enemy HP ×1.16–1.22 per wave; damage and speed ramp more gently |
+| Teammates | Four allies in other rooms lose HP each wave; every fallen room buffs monsters +12 % |
+
+A headless bot that sleeps for gold, spreads turrets across both fronts and upgrades the
+door reaches **wave ~11** (`npm test` prints its run log). A player who only sleeps dies in
+the first few waves — the build/sleep trade-off is the whole game.
+
+## What is implemented
+
+- **Core loop** — room claim → sleep income → build/upgrade → wave → wave clear → repeat.
+- **Two-door room layout** — monsters path to the nearest door from four vents, so both
+  fronts need attention; the room's slots sit around the walls, traps cover the approaches.
+- **Economy** — exponential soft-currency sinks, level curves, repair cost, sell value,
+  early-start bonus, persistent best-wave record in `localStorage`.
+- **Combat** — five monster archetypes, boss waves, targeting that prioritises monsters
+  closest to the door, splash / slow / chain-lightning effects, damage numbers, hit flashes,
+  screen shake and a red damage vignette.
+- **Enemy AI** — one baked BFS flow field to both doors (O(1) per monster per frame), lane
+  offsets so hordes don't stack, attack parking around the door.
+- **Team meta** — four survivor cards with HP, reinforce/revive costs, and a difficulty buff
+  when their rooms fall.
+- **Second wind** — one free revival per run (40 % door HP, shorter build phase), wired as the
+  future rewarded-ad placement.
+- **Presentation** — procedural cartoon art, brick/tile floor bake, sconces, blood stains,
+  crates, cobwebs, floating gold and "Level Up" text, WebAudio synth SFX, mobile-first HUD.
+- **Testability** — pure economy/map modules under unit test, a balance simulation, and a
+  jsdom boot test that drives the real HUD and renderer.
+
+## What is deliberately out of scope
+
+The blueprint targets a Unity mobile release with ads, IAP, analytics and optional co-op.
+This repo is the **playable vertical slice** of that plan:
+
+- Real-time co-op / async house state — not implemented (design sketch in `docs/DESIGN.md`).
+- Ads, IAP, remote config, analytics SDK — not implemented; the event taxonomy that would
+  be instrumented is documented instead.
+- Unity-specific systems (NavMesh, Animator, ScriptableObjects) are mapped 1:1 to their
+  equivalents here in `docs/DESIGN.md`, so the prototype can be ported.
+
+## Code map
+
+```
+src/
+  main.ts             boot, input, frame loop, save bookkeeping
+  style.css           mobile-first HUD styling
+  save.ts             localStorage profile (best wave, kills, sound)
+  game/
+    types.ts          shared data shapes
+    map.ts            ASCII floor plan, tile helpers, BFS flow field
+    economy.ts        every balance number + curve in one testable module
+    game.ts           simulation: phases, economy actions, waves, combat, allies, events
+    *.test.ts         map/economy/balance tests
+  render/
+    art.ts            procedural monsters, turrets, traps, survivor
+    renderer.ts       static floor bake + per-frame dynamic layer, hit-testing
+  ui/
+    hud.ts            dock, panels, banners, toasts, overlays
+  audio/
+    sfx.ts            WebAudio synth (no audio files)
+tools/
+  canvas-svg.ts       Canvas2D → SVG recorder
+  preview.ts          renders real frames to docs/preview-*.png
+```
+
+The simulation never touches the DOM: `Game` emits typed events (`banner`, `toast`, `sfx`,
+`gameover`, …) which `main.ts` routes to the HUD and the audio engine. That split is what
+makes the headless balance bot and the jsdom boot test possible.
+
+## Next steps
+
+1. Meta-progression between runs (survivor ranks, turret unlocks, permanent buffs).
+2. Per-door damage split and door-specific upgrades (currently one integrity pool).
+3. Rewarded-ad style "second wind" and a daily challenge board.
+4. Analytics instrumentation + funnel dashboard before any soft launch.
+5. Port to Unity with the mapping documented in `docs/DESIGN.md`.
