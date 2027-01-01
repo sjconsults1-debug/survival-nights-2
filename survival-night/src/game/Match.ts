@@ -4,7 +4,17 @@
  * whole game headlessly without touching the renderer or the DOM.
  */
 
-import { MATCH, MONSTER, PLAYER, SHIELD, type ShopItemId, type TowerId } from './GameConfig';
+import {
+  DIFFICULTIES,
+  MATCH,
+  MONSTER,
+  PLAYER,
+  SHIELD,
+  type Difficulty,
+  type DifficultyDef,
+  type ShopItemId,
+  type TowerId,
+} from './GameConfig';
 import { World, type Cell } from './World';
 import { Player } from '../entities/Player';
 import { DreamHunter } from '../entities/DreamHunter';
@@ -64,9 +74,12 @@ export class Match implements MatchContext {
   monstersFelled = 0;
 
   private readonly rng: () => number;
+  /** Difficulty the five bots play at (chosen in the lobby). */
+  difficulty: Difficulty;
   private notificationId = 1;
 
-  constructor(options: { rng?: () => number } = {}) {
+  constructor(options: { rng?: () => number; difficulty?: Difficulty } = {}) {
+    this.difficulty = options.difficulty ?? 'medium';
     this.rng = options.rng ?? Math.random;
     this.reset();
   }
@@ -102,6 +115,15 @@ export class Match implements MatchContext {
       eliminations: this.eliminations,
       survivalSeconds: this.time,
     };
+  }
+
+  /** Lobby hook: change the bots' skill level before a match starts. */
+  setDifficulty(difficulty: Difficulty): void {
+    this.difficulty = difficulty;
+  }
+
+  get difficultyDef(): DifficultyDef {
+    return DIFFICULTIES[this.difficulty];
   }
 
   notify(text: string, kind: NotificationKind = 'info'): void {

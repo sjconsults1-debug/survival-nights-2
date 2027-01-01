@@ -9,6 +9,8 @@
 import './style.css';
 import { SIM_STEP, VIEW } from './game/GameConfig';
 import { Match, type MoveInput } from './game/Match';
+import type { Difficulty } from './game/GameConfig';
+import { KeyboardInput, VirtualJoystick, combineInputs } from './ui/Input';
 import type { Cell } from './game/World';
 import { Camera } from './render/Camera';
 import { SceneRenderer } from './render/SceneRenderer';
@@ -35,6 +37,17 @@ const camera = new Camera(match.world);
 const renderer = new SceneRenderer();
 const sfx = new Sfx();
 
+/**
+ * Debug/QA handle: lets tests (and a curious player in the console) inspect the
+ * live match and camera without reaching into module internals.
+ */
+declare global {
+  interface Window {
+    survivalNight?: { match: Match; camera: Camera; renderer: SceneRenderer };
+  }
+}
+window.survivalNight = { match, camera, renderer };
+
 const hud = new Hud(document, () => useShield(), () => useFix());
 const panels = new Panels(document, {
   onToast: (message, kind) => {
@@ -52,6 +65,10 @@ const screens = new Screens({
   onReplay: () => startMatch(),
   onLobby: () => showLobby(),
   onHow: () => sfx.play('click'),
+  onDifficultyChange: (difficulty: Difficulty) => {
+    match.setDifficulty(difficulty);
+    sfx.play('click');
+  },
 });
 
 panels.setMatch(match);
@@ -77,42 +94,29 @@ applyQuality();
 
 // ------------------------------------------------------------------- input
 
-const keys = new Set<string>();
+const keyboard = new KeyboardInput();
+const joystick = new VirtualJoystick(document, () => sfx.unlock());
+joystick.detectTouch();
+
 let clickTarget: Cell | null = null;
 let path: Cell[] = [];
 let pathAge = 0;
 
-const MOVE_KEYS: Record<string, Cell> = {
-  w: { x: 0, y: -1 },
-  arrowup: { x: 0, y: -1 },
-  s: { x: 0, y: 1 },
-  arrowdown: { x: 0, y: 1 },
-  a: { x: -1, y: 0 },
-  arrowleft: { x: -1, y: 0 },
-  d: { x: 1, y: 0 },
-  arrowright: { x: 1, y: 0 },
-};
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  const node = target as HTMLElement | null;
-  if (!node || !node.tagName) return false;
-  return ['INPUT', 'SELECT', 'TEXTAREA'].includes(node.tagName);
-}
-
 window.addEventListener('keydown', (event) => {
-  if (isTypingTarget(event.target)) return;
   const code = event.key.toLowerCase();
   sfx.unlock();
   if (code === 'escape') {
-    panels.closeAll();
-    screens.hideHow();
-    return;
-  }
-  if (MOVE_KEYS[code]) {
-    keys.add(code);
-    clickTarget = null;
-    path = [];
     event.preventDefault();
+    // Escape closes a panel first, then the help screen, then toggles pause.
+    if (panels.isOpen) {
+      panels.closeAll();
+      return;
+    }
+    if (screens.isHowVisible) {
+      screens.hideHow();
+      return;
+    }
+    if (!screens.isTitleVisible && !screens.isResultVisible) togglePause();
     return;
   }
   if (code === ' ' || code === 'spacebar') {
@@ -123,31 +127,13 @@ window.addEventListener('keydown', (event) => {
   if (code === 'f') {
     event.preventDefault();
     useFix();
+    return;
+  }
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(code)) {
+    clickTarget = null;
+    path = [];
   }
 });
-
-window.addEventListener('keyup', (event) => {
-  keys.delete(event.key.toLowerCase());
-});
-
-window.addEventListener('blur', () => keys.clear());
-
-function keyVector(): MoveInput {
-  let x = 0;
-  let y = 0;
-  for (const code of keys) {
-    const dir = MOVE_KEYS[code];
-    if (!dir) continue;
-    x += dir.x;
-    y += dir.y;
-  }
-  if (x !== 0 && y !== 0) {
-    const len = Math.SQRT2;
-    x /= len;
-    y /= len;
-  }
-  return { x, y };
-}
 
 function pathInput(dt: number): MoveInput {
   if (!clickTarget) return { x: 0, y: 0 };
@@ -185,8 +171,12 @@ function pathInput(dt: number): MoveInput {
 }
 
 function currentInput(dt: number): MoveInput {
-  const keyboard = keyVector();
-  if (keyboard.x !== 0 || keyboard.y !== 0) return keyboard;
+  const combined = combineInputs(joystick.vector(), keyboard.vector());
+  if (combined.x !== 0 || combined.y !== 0) {
+    clickTarget = null;
+    path = [];
+    return combined;
+  }
   return pathInput(dt);
 }
 
@@ -281,8 +271,31 @@ function useFix(): void {
 
 // ------------------------------------------------------------------- states
 
+/** Escape / the HUD pause button: freezes the match behind an overlay. */
+function togglePause(): void {
+  if (screens.isPausedVisible) resumeGame();
+  else pauseGame();
+}
+
+function pauseGame(): void {
+  paused = true;
+  panels.closeAll();
+  screens.showPause();
+  joystick.reset();
+  sfx.play('click');
+}
+
+function resumeGame(): void {
+  if (screens.isTitleVisible || screens.isResultVisible) return;
+  paused = false;
+  screens.hidePause();
+  sfx.play('click');
+}
+
 function startMatch(): void {
+  match.setDifficulty(screens.difficulty);
   match.reset();
+  screens.hidePause();
   panels.closeAll();
   hud.clearTransient();
   hud.setVisible(true);
@@ -292,7 +305,8 @@ function startMatch(): void {
   paused = false;
   clickTarget = null;
   path = [];
-  keys.clear();
+  keyboard.clear();
+  joystick.reset();
   camera.snapTo({ x: match.human.x, y: match.human.y });
   sfx.unlock();
   sfx.startAmbient();
@@ -313,9 +327,21 @@ el<HTMLButtonElement>('btn-settings').addEventListener('click', () => {
   sfx.play('click');
   panels.openSettings();
 });
+el<HTMLButtonElement>('btn-pause').addEventListener('click', () => {
+  sfx.unlock();
+  if (screens.isTitleVisible || screens.isResultVisible) return;
+  togglePause();
+});
+el<HTMLButtonElement>('btn-resume').addEventListener('click', () => resumeGame());
+el<HTMLButtonElement>('btn-restart').addEventListener('click', () => {
+  screens.hidePause();
+  startMatch();
+});
+el<HTMLButtonElement>('btn-quit').addEventListener('click', () => showLobby());
 
 function showLobby(): void {
   paused = true;
+  screens.hidePause();
   panels.closeAll();
   hud.setVisible(false);
   screens.showTitle();
@@ -367,6 +393,9 @@ function frame(now: number): void {
     selected,
     hover: paused ? null : hover,
     clock: (now - clockStarted) / 1000,
+    // Frozen when paused so the frame animation stops with the simulation.
+    dt: paused ? 0 : dt,
+    lowQuality: panels.settings.quality === 'low',
   });
 
   uiTimer += dt;

@@ -21,13 +21,17 @@ export function tickTurrets(ctx: MatchContext, dt: number, deps: CombatDeps = {}
     if (!player.alive) continue;
     for (const turret of player.turrets) {
       turret.cooldown = Math.max(0, turret.cooldown - dt);
-      if (turret.cooldown > 0) continue;
+      turret.fireFlash = Math.max(0, turret.fireFlash - dt);
 
       const from = { x: turret.cell.x + 0.5, y: turret.cell.y + 0.5 };
       const range = turret.range * (player.hasBuilding('radar') ? 1 + MODIFIERS.radarRangeBonus : 1);
       const distance = Math.hypot(monster.x - from.x, monster.y - from.y);
       if (distance > range) continue;
       if (!lineOfFire(ctx, from, { x: monster.x, y: monster.y })) continue;
+      // Track the target even while reloading so the barrels visibly follow it.
+      turret.aim = Math.atan2(monster.y - from.y, monster.x - from.x);
+      if (turret.cooldown > 0) continue;
+      turret.fireFlash = 0.16;
 
       let fireRate = turret.fireRate;
       if (player.hasBuilding('scripture')) fireRate *= 1 + MODIFIERS.scriptureFireRateBonus;
@@ -118,6 +122,34 @@ export function strikeDoor(ctx: MatchContext, player: Player, rng: () => number 
   return false;
 }
 
+/**
+ * The Dream Hunter's curse (level 2+): a channelled blow that lands for extra
+ * damage on the door it is attacking.
+ */
+export function castCurse(ctx: MatchContext, player: Player): number {
+  const monster = ctx.monster;
+  const anchor = ctx.world.roomById(player.roomId).doorAnchor;
+  let damage = MONSTER.castBonusDamage;
+  if (player.shielded) damage *= SHIELD.damageMultiplier;
+  if (player.hasShopItem('aegis')) damage *= 1 - SHOP_EFFECTS.aegisDoorReduction;
+  const dealt = player.door.damage(damage);
+  ctx.effects.burst('cast', anchor.x + 0.5, anchor.y + 0.5, 1.6, 0.8);
+  ctx.effects.damage(anchor.x + 0.5, anchor.y - 0.2, dealt);
+  ctx.effects.burst('hit', anchor.x + 0.5, anchor.y + 0.5, 0.4, 0.35);
+  if (!player.isBot) {
+    ctx.notify(`The curse tears ${Math.round(dealt)} HP from your door!`, 'danger');
+  }
+  if (player.hasShopItem('vampireStatue')) {
+    const reflected = monster.takeDamage(dealt * SHOP_EFFECTS.vampireReflect);
+    if (reflected > 0) ctx.effects.damage(monster.x, monster.y - 0.5, reflected);
+  }
+  player.clampResources();
+  if (player.door.alive && player.door.hpRatio < 0.25) {
+    ctx.notify(`${player.name}'s door is about to give way!`, 'danger');
+  }
+  return dealt;
+}
+
 /** The monster swings at a survivor. */
 export function strikePlayer(ctx: MatchContext, player: Player): boolean {
   const monster = ctx.monster;
@@ -143,6 +175,8 @@ export function tickUpkeep(ctx: MatchContext, dt: number, deps: CombatDeps = {})
     player.shieldCooldown = Math.max(0, player.shieldCooldown - dt);
     player.repairCooldown = Math.max(0, player.repairCooldown - dt);
     player.hitFlash = Math.max(0, player.hitFlash - dt);
+    player.actionTimer = Math.max(0, player.actionTimer - dt);
+    if (player.actionTimer === 0) player.action = null;
     player.botRepairCooldown = Math.max(0, player.botRepairCooldown - dt);
 
     if (player.repairRemaining > 0 && player.door.alive) {

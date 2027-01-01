@@ -11,6 +11,7 @@ export type EffectKind =
   | 'projectile'
   | 'death'
   | 'levelup'
+  | 'cast'
   | 'text';
 
 export interface Effect {

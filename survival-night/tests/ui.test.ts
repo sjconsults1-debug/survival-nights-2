@@ -282,6 +282,7 @@ describe('screens', () => {
       onReplay: () => started.push('replay'),
       onLobby: () => started.push('lobby'),
       onHow: () => started.push('how'),
+      onDifficultyChange: () => undefined,
     });
     expect(document.querySelectorAll('#lobby-slots .lobby-slot')).toHaveLength(6);
     const ready = document.getElementById('btn-ready') as HTMLButtonElement;
@@ -300,6 +301,7 @@ describe('screens', () => {
       onReplay: () => undefined,
       onLobby: () => undefined,
       onHow: () => undefined,
+      onDifficultyChange: () => undefined,
     });
     click(document.getElementById('btn-how'));
     expect(document.getElementById('screen-how')?.classList.contains('hidden')).toBe(false);
@@ -315,6 +317,7 @@ describe('screens', () => {
       onReplay: () => undefined,
       onLobby: () => undefined,
       onHow: () => undefined,
+      onDifficultyChange: () => undefined,
     });
     match.human.totalGoldEarned = 432;
     match.human.buildingsBuilt = 7;
@@ -341,6 +344,7 @@ describe('screens', () => {
       onReplay: () => seen.push('replay'),
       onLobby: () => seen.push('lobby'),
       onHow: () => seen.push('how'),
+      onDifficultyChange: () => undefined,
     });
     screens.showResult(new Match());
     click(document.getElementById('btn-replay'));

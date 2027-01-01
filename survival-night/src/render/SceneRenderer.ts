@@ -4,10 +4,20 @@
  * No image assets — every pixel is generated, so the art ships as code.
  */
 
-import { PALETTE, PLAYER, TILE, VIEW } from '../game/GameConfig';
+import { PALETTE, PLAYER, TILE, VIEW, type TowerId } from '../game/GameConfig';
+import {
+  Animator,
+  MONSTER_ANIMS,
+  MonsterAnimator,
+  actorPose,
+  type ActorState,
+  type Facing,
+  type MonsterState,
+} from './anim';
+import { drawHunter, drawSurvivor, type SurvivorLook } from './actors';
 import type { Cell } from '../game/World';
 import type { Match } from '../game/Match';
-import type { Building } from '../entities/Building';
+import { Building } from '../entities/Building';
 import type { Player } from '../entities/Player';
 import type { DreamHunter } from '../entities/DreamHunter';
 import type { Camera } from './Camera';
@@ -18,6 +28,10 @@ export interface RenderOptions {
   hover?: Cell | null;
   /** Seconds, used for pulsing UI elements. */
   clock: number;
+  /** Seconds since the previous frame; drives the frame animations. */
+  dt?: number;
+  /** Low-quality mode drops glows, cobwebs and most particles. */
+  lowQuality?: boolean;
 }
 
 const hash = (x: number, y: number): number => {
@@ -25,9 +39,156 @@ const hash = (x: number, y: number): number => {
   return ((h >>> 0) % 1000) / 1000;
 };
 
+/**
+ * Bed progression art. Each level gets a distinct silhouette so the player can
+ * read the upgrade without opening the panel (spec §7).
+ */
+export function paintBedSprite(ctx: Ctx2D, level: number, x: number, y: number, w: number, h: number): void {
+  const outline = (width = 1.6): void => {
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  const clamped = Math.max(1, Math.min(6, Math.round(level)));
+
+  // legs / posts behind the mattress
+  if (clamped === 1) {
+    ctx.fillStyle = '#3a2a1c';
+    roundedRect(ctx, x + 1, y + h * 0.2, w - 2, h * 0.8, 4);
+    ctx.fill();
+    outline(1.4);
+  } else {
+    ctx.fillStyle = clamped === 2 ? '#4b4a44' : clamped >= 5 ? '#5a4326' : '#4a3324';
+    roundedRect(ctx, x + 1, y + 2, w - 2, h - 4, 3);
+    ctx.fill();
+    outline(1.6);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x + 3, y + h - 4, 2.5, 3);
+    ctx.fillRect(x + w - 5.5, y + h - 4, 2.5, 3);
+  }
+
+  // mattress
+  const mattressTop = clamped === 1 ? y + h * 0.28 : y + 4;
+  ctx.fillStyle = clamped === 1 ? '#8d8676' : clamped === 2 ? '#b9b4a6' : '#d9d2c2';
+  roundedRect(ctx, x + 3, mattressTop, w - 6, h * 0.3, 3);
+  ctx.fill();
+
+  // quilt / blanket
+  const quilt: Record<number, string> = {
+    1: '#5c4a3c',
+    2: '#6d6f6a',
+    3: '#7a4340',
+    4: '#3f5d7a',
+    5: '#5a3f7a',
+    6: '#7a5a20',
+  };
+  ctx.fillStyle = quilt[clamped];
+  roundedRect(ctx, x + 3, mattressTop + h * 0.2, w - 6, h - (mattressTop - y) - h * 0.22 - 3, 3);
+  ctx.fill();
+  outline(1.2);
+
+  // quilting stitches
+  if (clamped >= 3) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) {
+      const qx = x + 3 + ((w - 6) / 4) * i;
+      ctx.moveTo(qx, mattressTop + h * 0.22);
+      ctx.lineTo(qx, y + h - 4);
+    }
+    ctx.stroke();
+  }
+  if (clamped === 3) {
+    // torn corner
+    ctx.fillStyle = '#241a14';
+    ctx.beginPath();
+    ctx.moveTo(x + w - 12, y + h - 5);
+    ctx.lineTo(x + w - 4, y + h - 5);
+    ctx.lineTo(x + w - 6, y + h - 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (clamped === 1) {
+    // damp stains
+    ctx.fillStyle = 'rgba(38, 44, 30, 0.5)';
+    for (const [sx, sy, rx, ry] of [
+      [0.4, 0.7, 0.2, 0.12],
+      [0.7, 0.55, 0.12, 0.08],
+    ]) {
+      ctx.save();
+      ctx.translate(x + w * sx, y + h * sy);
+      ctx.scale(rx * w, ry * h);
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // pillows
+  const pillows = clamped >= 4 ? 2 : clamped >= 2 ? 1 : 0;
+  for (let i = 0; i < pillows; i++) {
+    const pw = (w - 10) / 2 - (pillows === 2 ? 1 : 0);
+    const px = x + 5 + i * (pw + 2);
+    ctx.fillStyle = clamped >= 5 ? '#f2e6c8' : '#e6dfcf';
+    roundedRect(ctx, px, y + 3, pillows === 2 ? pw : w - 10, h * 0.24, 3);
+    ctx.fill();
+    outline(1.1);
+  }
+
+  // headboard
+  if (clamped >= 4) {
+    ctx.fillStyle = clamped >= 5 ? '#7a5a2a' : '#5a3f2a';
+    roundedRect(ctx, x + 1, y - 3, w - 2, 5, 2);
+    ctx.fill();
+    outline(1.2);
+  }
+
+  // canopy for the best beds
+  if (clamped >= 5) {
+    ctx.strokeStyle = clamped >= 6 ? '#e8c87a' : '#8a6a3a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y - 3);
+    ctx.lineTo(x + 2, y - 12);
+    ctx.moveTo(x + w - 2, y - 3);
+    ctx.lineTo(x + w - 2, y - 12);
+    ctx.moveTo(x + 2, y - 12);
+    ctx.lineTo(x + w - 2, y - 12);
+    ctx.stroke();
+    ctx.fillStyle = clamped >= 6 ? 'rgba(122, 90, 32, 0.72)' : 'rgba(90, 63, 122, 0.62)';
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y - 12);
+    ctx.quadraticCurveTo(x + w / 2, y - 4, x + w - 2, y - 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // gold trim / crown on the top tiers
+  if (clamped >= 5) {
+    ctx.fillStyle = '#e8c87a';
+    for (let i = 0; i < 3; i++) {
+      const cx = x + w / 2 + (i - 1) * 5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 2, y + h - 6);
+      ctx.lineTo(cx, y + h - 10);
+      ctx.lineTo(cx + 2, y + h - 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
 export class SceneRenderer {
+  private readonly playerAnims = new Map<number, Animator>();
+  private readonly monsterAnim = new MonsterAnimator();
+
   draw(ctx: Ctx2D, match: Match, camera: Camera, options: RenderOptions): void {
     const clock = options.clock;
+    const dt = Math.max(0, Math.min(0.1, options.dt ?? 1 / 60));
+    const low = options.lowQuality === true;
+    this.advanceAnimations(match, dt);
     ctx.fillStyle = PALETTE.background;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 
@@ -37,7 +198,7 @@ export class SceneRenderer {
 
     this.drawTiles(ctx, match, camera, bounds);
     this.drawRoomTrim(ctx, match, camera, bounds);
-    this.drawRoomDecor(ctx, match, camera, bounds, clock);
+    this.drawRoomDecor(ctx, match, camera, bounds, clock, low);
     this.drawBuildHints(ctx, match, camera, humanRoom, options);
     this.drawBeds(ctx, match, camera, bounds);
     this.drawDoors(ctx, match, camera, bounds, clock);
@@ -46,19 +207,44 @@ export class SceneRenderer {
     // Entities are sorted so things lower on screen overlap things above them.
     const actors: { y: number; draw: () => void }[] = [];
     for (const player of match.players) {
-      if (!player.alive) continue;
       if (!this.inView(camera, player.x, player.y)) continue;
-      actors.push({ y: player.y, draw: () => this.drawPlayer(ctx, player, camera, clock) });
+      actors.push({ y: player.y, draw: () => this.drawPlayer(ctx, player, camera, clock, low) });
     }
     const monster = match.monster;
-    if (monster.alive && monster.state !== 'waiting' && this.inView(camera, monster.x, monster.y)) {
-      actors.push({ y: monster.y, draw: () => this.drawMonster(ctx, monster, camera, clock) });
+    const spawning = monster.state === 'waiting' && match.countdown > 0 && match.countdown <= 2;
+    const dying = monster.state === 'dead' && this.monsterAnim.state === 'defeat' && !this.monsterAnim.finished;
+    if ((monster.alive && monster.state !== 'waiting') || spawning || dying) {
+      if (this.inView(camera, monster.x, monster.y)) {
+        actors.push({ y: monster.y, draw: () => this.drawMonster(ctx, monster, camera, clock, low) });
+      }
     }
     actors.sort((a, b) => a.y - b.y).forEach((actor) => actor.draw());
 
-    this.drawEffects(ctx, match, camera);
+    this.drawEffects(ctx, match, camera, low);
     this.drawMonsterBar(ctx, match, camera);
-    this.drawVignette(ctx, match, camera, clock);
+    if (!low) this.drawVignette(ctx, match, camera, clock);
+  }
+
+  /**
+   * Draws one building sprite at an arbitrary screen position. Used by the
+   * sprite-sheet exporter so the sheets are generated from the same painters
+   * the game uses (no second art pipeline that can drift).
+   */
+  paintBuildingSprite(
+    ctx: Ctx2D,
+    type: TowerId,
+    level: number,
+    x: number,
+    y: number,
+    clock: number,
+    aim = 0,
+    fireFlash = 0,
+  ): void {
+    const sprite = new Building(-1, type, { x: 0, y: 0 }, 0);
+    sprite.level = level;
+    sprite.aim = aim;
+    sprite.fireFlash = fireFlash;
+    this.drawBuilding(ctx, sprite, x, y, clock);
   }
 
   // ------------------------------------------------------------------ tiles
@@ -153,6 +339,7 @@ export class SceneRenderer {
     camera: Camera,
     bounds: { x0: number; y0: number; x1: number; y1: number },
     clock: number,
+    low: boolean,
   ): void {
     for (const room of match.world.rooms) {
       const r = room.rect;
@@ -183,7 +370,7 @@ export class SceneRenderer {
       // wall sconces along the top wall, with a warm pool of light
       for (const offset of [2, Math.floor(r.w / 2), r.w - 3]) {
         const screen = camera.worldToScreen(r.x + offset, r.y - 0.35);
-        glow(ctx, screen.x, screen.y + 6, 44, 'rgba(255, 176, 96, 0.32)', 0.5);
+        if (!low) glow(ctx, screen.x, screen.y + 6, 44, 'rgba(255, 176, 96, 0.32)', 0.5);
         ctx.fillStyle = '#241c14';
         ctx.fillRect(screen.x - 2.5, screen.y + 2, 5, 9);
         ctx.strokeStyle = OUTLINE;
@@ -197,6 +384,7 @@ export class SceneRenderer {
       }
 
       // cobwebs in the top-left corner
+      if (low) continue;
       const corner = camera.worldToScreen(r.x, r.y);
       ctx.strokeStyle = 'rgba(220, 224, 226, 0.16)';
       ctx.lineWidth = 1;
@@ -264,46 +452,11 @@ export class SceneRenderer {
       }
       const screen = camera.worldToScreen(room.bed.x, room.bed.y);
       const level = player.bed.level;
-      const blankets = ['#6d3f45', '#7f4a3a', '#8c3f4a', '#3f5d7a', '#5a3f7a', '#7a5a20'];
-      const frames = ['#4a3324', '#5a3a26', '#6b4326', '#3f3a44', '#4a3a5a', '#5a4a20'];
-      const blanket = blankets[Math.min(level - 1, blankets.length - 1)];
-      const frame = frames[Math.min(level - 1, frames.length - 1)];
       const span = TILE * 1.35;
       const x = screen.x + TILE / 2 - span / 2;
       const y = screen.y + TILE / 2 - span / 2 - 1;
-      const w = span;
-      const h = span * 1.05;
-
-      ctx.fillStyle = frame;
-      roundedRect(ctx, x, y, w, h, 3);
-      ctx.fill();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      ctx.fillStyle = '#d9d2c2';
-      roundedRect(ctx, x + 2, y + 2, w - 4, h * 0.34, 2);
-      ctx.fill();
-
-      ctx.fillStyle = blanket;
-      roundedRect(ctx, x + 2, y + h * 0.32, w - 4, h * 0.62, 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      for (let i = 0; i < Math.min(level, 5); i++) {
-        ctx.fillStyle = '#e8c87a';
-        const px = x + w - 5 - i * 4;
-        ctx.beginPath();
-        ctx.moveTo(px, y + h - 4);
-        ctx.lineTo(px + 2, y + h - 6);
-        ctx.lineTo(px + 4, y + h - 4);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      label(ctx, `${level}`, x + w - 4, y + 6, '#f1e5c8', 8, 'right');
+      paintBedSprite(ctx, level, x, y, span, span * 1.05);
+      label(ctx, `${level}`, x + span - 4, y + 8, '#f1e5c8', 8, 'right');
     }
   }
 
@@ -443,36 +596,48 @@ export class SceneRenderer {
     ctx.translate(-cx, -cy);
     switch (building.type) {
       case 'ballista': {
+        const recoil = building.fireFlash > 0 ? 3.4 : 0;
+        // stone base + upright post stay put; the bow tracks its target
         ctx.fillStyle = '#8a5f38';
         roundedRect(ctx, cx - 9, cy - 1, 18, 10, 2.5);
         ctx.fill();
         outline(1.4);
-        // post
         ctx.fillStyle = '#6b4a2e';
         ctx.fillRect(cx - 2.5, cy - 12, 5, 14);
         outline(1.2);
-        // bow limbs + string
+
+        ctx.save();
+        ctx.translate(cx, cy - 11);
+        ctx.rotate(building.aim + Math.PI / 2);
+        ctx.translate(-recoil, 0);
+        // bow limbs + string, drawn pointing "up" in local space
         ctx.strokeStyle = '#e8c27a';
         ctx.lineWidth = 3.4;
         ctx.beginPath();
-        ctx.moveTo(cx - 11, cy - 9);
-        ctx.quadraticCurveTo(cx, cy - 17, cx + 11, cy - 9);
+        ctx.moveTo(-11, 2);
+        ctx.quadraticCurveTo(0, -6, 11, 2);
         ctx.stroke();
         ctx.strokeStyle = 'rgba(232,226,210,0.85)';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(cx - 11, cy - 9);
-        ctx.lineTo(cx + 11, cy - 9);
+        ctx.moveTo(-11, 2);
+        ctx.lineTo(11, 2);
         ctx.stroke();
         // bolt
         ctx.fillStyle = '#e8e2d2';
-        ctx.fillRect(cx - 1, cy - 15, 2, 9);
+        ctx.fillRect(-1, -8, 2, 11);
         ctx.beginPath();
-        ctx.moveTo(cx - 3, cy - 15);
-        ctx.lineTo(cx, cy - 19);
-        ctx.lineTo(cx + 3, cy - 15);
+        ctx.moveTo(-3, -8);
+        ctx.lineTo(0, -12);
+        ctx.lineTo(3, -8);
         ctx.closePath();
         ctx.fill();
+        if (building.fireFlash > 0) {
+          ctx.globalAlpha = Math.min(1, building.fireFlash / 0.16);
+          glow(ctx, 0, -14, 12, 'rgba(255, 226, 150, 0.85)', 0.6);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
         this.levelPips(ctx, building, cx, y + TILE - 6);
         break;
       }
@@ -481,14 +646,24 @@ export class SceneRenderer {
         roundedRect(ctx, cx - 9, cy - 2, 18, 11, 3);
         ctx.fill();
         outline();
+        // barrel rotates toward its target
+        ctx.save();
+        ctx.translate(cx, cy + 2);
+        ctx.rotate(building.aim + Math.PI / 2);
         ctx.fillStyle = '#5c6472';
-        roundedRect(ctx, cx - 4, cy - 11, 8, 11, 3);
+        roundedRect(ctx, -4, -13, 8, 14, 3);
         ctx.fill();
         outline();
         ctx.fillStyle = '#11141a';
         ctx.beginPath();
-        ctx.arc(cx, cy - 10, 3.2, 0, Math.PI * 2);
+        ctx.arc(0, -11.5, 3.2, 0, Math.PI * 2);
         ctx.fill();
+        if (building.fireFlash > 0) {
+          ctx.globalAlpha = Math.min(1, building.fireFlash / 0.16);
+          glow(ctx, 0, -15, 15, 'rgba(255, 190, 110, 0.9)', 0.7);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
         ctx.fillStyle = '#171a20';
         ctx.beginPath();
         ctx.arc(cx - 6, cy + 9, 3, 0, Math.PI * 2);
@@ -525,17 +700,22 @@ export class SceneRenderer {
         ctx.fillStyle = '#5c5346';
         ctx.fillRect(cx - 10, cy - 2, 20, 3);
         outline(1.2);
-        // hammer
+        // hammer, swung by an invisible hand
+        const swing = Math.sin(clock * 3.2 + building.seed * 6.28) * 0.5;
+        ctx.save();
+        ctx.translate(cx - 5, cy + 3);
+        ctx.rotate(-0.5 + swing);
         ctx.strokeStyle = '#b98b3c';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(cx - 5, cy + 2);
-        ctx.lineTo(cx + 5, cy - 10);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -13);
         ctx.stroke();
         ctx.fillStyle = '#9aa3ad';
-        roundedRect(ctx, cx + 2, cy - 14, 9, 5, 1.5);
+        roundedRect(ctx, -4.5, -18, 9, 5, 1.5);
         ctx.fill();
         outline(1.2);
+        ctx.restore();
         this.levelPips(ctx, building, cx, y + TILE - 6);
         break;
       }
@@ -545,11 +725,18 @@ export class SceneRenderer {
         ctx.beginPath();
         ctx.arc(cx, cy + 3, 11, Math.PI, Math.PI * 2);
         ctx.stroke();
+        const sweep = clock * 1.8 + building.seed * Math.PI;
+        ctx.strokeStyle = 'rgba(216, 240, 255, 0.45)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 3);
+        ctx.lineTo(cx + Math.cos(sweep) * 12, cy + 3 + Math.sin(sweep) * 12);
+        ctx.stroke();
         ctx.strokeStyle = '#d8f0ff';
         ctx.lineWidth = 1.3;
         ctx.beginPath();
         ctx.moveTo(cx, cy + 3);
-        ctx.lineTo(cx + 8, cy - 6);
+        ctx.lineTo(cx + Math.cos(sweep) * 12, cy + 3 + Math.sin(sweep) * 12);
         ctx.stroke();
         ctx.fillStyle = '#465a6b';
         roundedRect(ctx, cx - 2.5, cy + 2, 5, 10, 1.5);
@@ -573,6 +760,11 @@ export class SceneRenderer {
         ctx.moveTo(cx, cy - 11);
         ctx.lineTo(cx, cy - 9);
         ctx.stroke();
+        const flutter = (clock * 0.6 + building.seed) % 1;
+        ctx.globalAlpha = 1 - flutter;
+        ctx.fillStyle = '#efe4cd';
+        ctx.fillRect(cx - 3 + Math.sin(flutter * 8) * 4, cy - 14 - flutter * 10, 6, 4);
+        ctx.globalAlpha = 1;
         break;
       }
       case 'devilsBook': {
@@ -582,7 +774,7 @@ export class SceneRenderer {
         outline();
         ctx.fillStyle = '#e0464b';
         ctx.beginPath();
-        ctx.arc(cx, cy - 1, 3.6, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 1, 3.2 + Math.sin(clock * 4 + building.seed * 6.28) * 0.9, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#120508';
         ctx.beginPath();
@@ -601,8 +793,9 @@ export class SceneRenderer {
         roundedRect(ctx, cx - 9, cy - 6, 18, 13, 2);
         ctx.fill();
         outline();
+        const open = Math.max(0, Math.sin(clock * 1.4 + building.seed * 6.28)) * 3.5;
         ctx.fillStyle = '#2a1a10';
-        roundedRect(ctx, cx - 9, cy - 8, 18, 5, 2);
+        roundedRect(ctx, cx - 9, cy - 8 - open, 18, 5, 2);
         ctx.fill();
         outline(1.2);
         for (let i = 0; i < 4; i++) {
@@ -636,9 +829,16 @@ export class SceneRenderer {
         ctx.moveTo(cx, cy - 6);
         ctx.lineTo(cx, cy + 6);
         ctx.stroke();
+        ctx.globalAlpha = 0.5 + Math.sin(clock * 3 + building.seed * 6.28) * 0.35;
+        glow(ctx, cx, cy, 17, 'rgba(120, 200, 255, 0.5)', 0.5);
+        ctx.globalAlpha = 1;
         break;
       }
       case 'spiderNet': {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.sin(clock * 1.1 + building.seed * 6.28) * 0.22);
+        ctx.translate(-cx, -cy);
         ctx.strokeStyle = 'rgba(226, 226, 236, 0.8)';
         ctx.lineWidth = 1.1;
         for (let i = 0; i < 3; i++) {
@@ -653,6 +853,7 @@ export class SceneRenderer {
           ctx.lineTo(cx + Math.cos(angle) * 11.5, cy + Math.sin(angle) * 11.5);
         }
         ctx.stroke();
+        ctx.restore();
         break;
       }
       default:
@@ -680,198 +881,129 @@ export class SceneRenderer {
 
   // ----------------------------------------------------------------- actors
 
-  private drawPlayer(ctx: Ctx2D, player: Player, camera: Camera, clock: number): void {
+  /** Maps simulation state onto the character animation state. */
+  private playerState(player: Player, match: Match): ActorState {
+    if (!player.alive) return 'eliminated';
+    if (match.state === 'victory' && !player.isBot) return 'victory';
+    if (player.hitFlash > 0) return 'hurt';
+    if (player.repairRemaining > 0) return 'repair';
+    if (player.actionTimer > 0) return 'build';
+    if (player.moving) return 'walk';
+    return 'idle';
+  }
+
+  private monsterState(match: Match): MonsterState {
+    const monster = match.monster;
+    if (monster.state === 'dead') return 'defeat';
+    if (monster.levelFlash > 0) return 'levelUp';
+    if (monster.state === 'waiting') return 'spawn';
+    if (monster.casting) return 'cast';
+    if (monster.stunTimer > 0 || monster.hitFlash > 0) return 'hurt';
+    if (monster.state === 'escaping') return 'retreat';
+    if (monster.state === 'attackingDoor' || monster.state === 'attackingPlayer') return 'doorAttack';
+    if (monster.path.length > 0) return 'walk';
+    return 'idle';
+  }
+
+  /** Advances every actor's frame clock (view-only state, not simulation). */
+  private advanceAnimations(match: Match, dt: number): void {
+    for (const player of match.players) {
+      let anim = this.playerAnims.get(player.index);
+      if (!anim) {
+        anim = new Animator();
+        this.playerAnims.set(player.index, anim);
+      }
+      anim.play(this.playerState(player, match), player.facing as Facing);
+      anim.update(dt);
+    }
+    this.monsterAnim.play(this.monsterState(match), match.monster.facing as Facing);
+    this.monsterAnim.update(dt);
+  }
+
+  private drawPlayer(ctx: Ctx2D, player: Player, camera: Camera, clock: number, low: boolean): void {
     const screen = camera.worldToScreen(player.x, player.y);
-    const bob = player.moving ? Math.sin(player.animTime * 12) * 1.8 : Math.sin(clock * 2 + player.index) * 0.6;
-    const scale = 1.45;
+    const anim = this.playerAnims.get(player.index);
+    const pose = anim ? anim.pose : actorPose('idle', 0);
+    const facing = (anim?.facing ?? player.facing) as Facing;
 
     ctx.save();
-    // ground shadow stays in world scale
-    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillStyle = player.alive ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.3)';
     ctx.beginPath();
-    ctx.arc(screen.x, screen.y + 13, 9.5, 0, Math.PI * 2);
+    ctx.arc(screen.x, screen.y + 13, player.alive ? 9.5 : 11, 0, Math.PI * 2);
     ctx.fill();
 
-    if (player.shielded) {
+    if (player.shielded && player.alive && !low) {
       ctx.strokeStyle = `rgba(79, 157, 232, ${0.6 + Math.sin(clock * 8) * 0.25})`;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y - 2, 19, 0, Math.PI * 2);
+      ctx.arc(screen.x, screen.y - 2, 20, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    ctx.translate(screen.x, screen.y + bob);
-    ctx.scale(scale, scale);
-
-    // legs
-    ctx.fillStyle = '#20242c';
-    ctx.fillRect(-5, 6, 4, 7);
-    ctx.fillRect(1, 6, 4, 7);
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(-5, 6, 4, 7);
-    ctx.strokeRect(1, 6, 4, 7);
-
-    // body
-    ctx.fillStyle = player.hitFlash > 0 ? '#ffd0d2' : player.colours.cloth;
-    roundedRect(ctx, -7.5, -4, 15, 12, 3.5);
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // scarf / apron trim
-    ctx.fillStyle = player.colours.trim;
-    ctx.fillRect(-7.5, 2.4, 15, 2.6);
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(-7.5, 2.4, 15, 2.6);
-
-    // arms
-    ctx.fillStyle = player.colours.cloth;
-    ctx.fillRect(-10, -2, 3, 8);
-    ctx.fillRect(7, -2, 3, 8);
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(-10, -2, 3, 8);
-    ctx.strokeRect(7, -2, 3, 8);
-
-    // head
-    ctx.fillStyle = player.colours.skin;
-    ctx.beginPath();
-    ctx.arc(0, -8, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // hair
-    ctx.fillStyle = player.colours.hair;
-    ctx.beginPath();
-    ctx.arc(0, -9.4, 7, Math.PI * 1.02, Math.PI * 1.98);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // eyes follow facing
-    if (player.facing !== 'up') {
-      const eyeX = player.facing === 'left' ? -1.8 : player.facing === 'right' ? 1.8 : 0;
-      const eyeY = player.facing === 'down' ? -7.2 : -8.2;
-      ctx.fillStyle = '#12141a';
-      ctx.beginPath();
-      ctx.arc(-2.4 + eyeX, eyeY, 1.15, 0, Math.PI * 2);
-      ctx.arc(2.4 + eyeX, eyeY, 1.15, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = player.colours.hair;
-      ctx.beginPath();
-      ctx.arc(0, -6.4, 5.4, 0, Math.PI);
-      ctx.fill();
-    }
-
+    ctx.translate(screen.x, screen.y);
+    ctx.scale(1.5, 1.5);
+    const look: SurvivorLook = {
+      skin: player.colours.skin,
+      hair: player.colours.hair,
+      cloth: player.colours.cloth,
+      trim: player.colours.trim,
+      hairStyle: player.hairStyle,
+      outfit: player.outfit,
+    };
+    drawSurvivor(ctx, look, pose, facing, { flash: player.hitFlash > 0 });
     ctx.restore();
 
-    // HUD-ish bits stay unscaled so the text is crisp
-    const healthRatio = player.health / PLAYER.hp;
-    if (healthRatio < 1) {
-      bar(ctx, screen.x - 13, screen.y - 25, 26, 4.5, healthRatio, healthRatio > 0.4 ? '#7fd39b' : '#e0464b');
+    // crisp screen-space UI bits
+    if (player.alive) {
+      const healthRatio = player.health / PLAYER.hp;
+      if (healthRatio < 1) {
+        bar(ctx, screen.x - 13, screen.y - 27, 26, 4.5, healthRatio, healthRatio > 0.4 ? '#7fd39b' : '#e0464b');
+      }
+      label(ctx, player.isBot ? player.name : 'You', screen.x, screen.y + 22, player.isBot ? PALETTE.textDim : PALETTE.green, 8.5);
+    } else {
+      // a red cross marks the eliminated survivor's room for the rest of the match
+      ctx.strokeStyle = '#e0464b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(screen.x - 5, screen.y - 24);
+      ctx.lineTo(screen.x + 5, screen.y - 14);
+      ctx.moveTo(screen.x + 5, screen.y - 24);
+      ctx.lineTo(screen.x - 5, screen.y - 14);
+      ctx.stroke();
+      label(ctx, player.isBot ? player.name : 'You', screen.x, screen.y + 18, '#8c5158', 8);
     }
-    label(ctx, player.isBot ? player.name : 'You', screen.x, screen.y + 21, player.isBot ? PALETTE.textDim : PALETTE.green, 8.5);
   }
 
-  private drawMonster(ctx: Ctx2D, monster: DreamHunter, camera: Camera, clock: number): void {
+  private drawMonster(ctx: Ctx2D, monster: DreamHunter, camera: Camera, clock: number, low: boolean): void {
     const screen = camera.worldToScreen(monster.x, monster.y);
-    const flash = monster.hitFlash > 0;
+    const anim = this.monsterAnim;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath();
-    ctx.arc(screen.x, screen.y + 15, 12, 0, Math.PI * 2);
-    ctx.fill();
-
-    glow(ctx, screen.x, screen.y, 42, 'rgba(141, 32, 39, 0.55)', 0.5);
-
-    ctx.translate(screen.x, screen.y + Math.sin(clock * 3) * 1.4);
-    ctx.scale(1.6, 1.6);
-
-    // cloak
-    ctx.fillStyle = flash ? '#ffd7d7' : '#3a0f14';
-    ctx.beginPath();
-    ctx.moveTo(-13, 14);
-    ctx.quadraticCurveTo(-16, -6, -7, -14);
-    ctx.quadraticCurveTo(0, -18, 7, -14);
-    ctx.quadraticCurveTo(16, -6, 13, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // cloak folds
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(-6, -2);
-    ctx.lineTo(-8, 12);
-    ctx.moveTo(6, -2);
-    ctx.lineTo(8, 12);
-    ctx.stroke();
-
-    // horns
-    ctx.fillStyle = '#1a1013';
-    ctx.beginPath();
-    ctx.moveTo(-7, -13);
-    ctx.lineTo(-12, -22);
-    ctx.lineTo(-3, -15);
-    ctx.closePath();
-    ctx.moveTo(7, -13);
-    ctx.lineTo(12, -22);
-    ctx.lineTo(3, -15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    // face
-    ctx.fillStyle = flash ? '#fff2f2' : '#8d2027';
-    ctx.beginPath();
-    ctx.arc(0, -6, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // eyes
-    ctx.fillStyle = '#ffe08a';
-    ctx.beginPath();
-    ctx.arc(-3, -7, 2, 0, Math.PI * 2);
-    ctx.arc(3, -7, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3a0508';
-    ctx.beginPath();
-    ctx.arc(-3, -7, 0.85, 0, Math.PI * 2);
-    ctx.arc(3, -7, 0.85, 0, Math.PI * 2);
-    ctx.fill();
-
-    // claws
-    ctx.strokeStyle = '#d9c3b0';
-    ctx.lineWidth = 1.6;
-    for (const side of [-1, 1]) {
+    if (monster.alive) {
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.beginPath();
-      ctx.moveTo(side * 11, 2);
-      ctx.lineTo(side * 16, 8);
-      ctx.moveTo(side * 9, 5);
-      ctx.lineTo(side * 14, 12);
-      ctx.stroke();
+      ctx.arc(screen.x, screen.y + 15, 12, 0, Math.PI * 2);
+      ctx.fill();
+      if (!low) {
+        const glowColour = monster.casting ? 'rgba(150, 90, 220, 0.65)' : 'rgba(141, 32, 39, 0.55)';
+        glow(ctx, screen.x, screen.y, monster.casting ? 58 : 42, glowColour, 0.5);
+      }
     }
 
+    ctx.translate(screen.x, screen.y);
+    ctx.scale(1.5, 1.5);
+    drawHunter(
+      ctx,
+      { state: anim.state, frame: anim.frame, frames: MONSTER_ANIMS[anim.state].frames },
+      anim.facing,
+      { flash: monster.hitFlash > 0 },
+    );
     ctx.restore();
 
-    if (monster.stunTimer > 0) {
+    if (monster.stunTimer > 0 && monster.alive) {
       label(ctx, 'stunned', screen.x, screen.y - 34, '#ffe08a', 8.5);
     }
+    void clock;
   }
 
   private drawMonsterBar(ctx: Ctx2D, match: Match, camera: Camera): void {
@@ -896,8 +1028,14 @@ export class SceneRenderer {
 
   // ---------------------------------------------------------------- effects
 
-  private drawEffects(ctx: Ctx2D, match: Match, camera: Camera): void {
+  private drawEffects(ctx: Ctx2D, match: Match, camera: Camera, low = false): void {
+    let drawn = 0;
     for (const effect of match.effects.list) {
+      if (low) {
+        if (effect.kind === 'hit' || effect.kind === 'repair') continue;
+        if (drawn >= 60) break;
+      }
+      drawn += 1;
       const t = effect.age / effect.life;
       const screen = camera.worldToScreen(effect.x, effect.y);
       ctx.save();
@@ -945,6 +1083,23 @@ export class SceneRenderer {
           for (let i = 0; i < 4; i++) {
             const angle = (i / 4) * Math.PI * 2 + t * 3;
             ctx.fillRect(screen.x + Math.cos(angle) * (6 + t * 10), screen.y + Math.sin(angle) * (6 + t * 10), 2, 2);
+          }
+          break;
+        }
+        case 'cast': {
+          ctx.globalAlpha = (1 - t) * 0.9;
+          ctx.strokeStyle = '#b98bf0';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(screen.x, screen.y, 6 + t * 26 * (effect.radius ?? 1), 0, Math.PI * 2);
+          ctx.stroke();
+          for (let i = 0; i < 6; i++) {
+            const angle = (i / 6) * Math.PI * 2 + t * 4;
+            const r = 4 + t * 22;
+            ctx.fillStyle = '#d9b6ff';
+            ctx.beginPath();
+            ctx.arc(screen.x + Math.cos(angle) * r, screen.y + Math.sin(angle) * r, 1.8, 0, Math.PI * 2);
+            ctx.fill();
           }
           break;
         }

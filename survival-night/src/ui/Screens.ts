@@ -3,14 +3,16 @@
  * victory / defeat result screen.
  */
 
-import { SURVIVORS } from '../game/GameConfig';
+import { DIFFICULTIES, DIFFICULTY_ORDER, SURVIVORS, type Difficulty } from '../game/GameConfig';
 import type { Match } from '../game/Match';
+import { loadSettings, saveSettings } from '../systems/SaveSystem';
 
 export interface ScreenHooks {
   onReady: () => void;
   onReplay: () => void;
   onLobby: () => void;
   onHow: () => void;
+  onDifficultyChange: (difficulty: Difficulty) => void;
 }
 
 export class Screens {
@@ -22,7 +24,10 @@ export class Screens {
   private readonly resultTitle = must('result-title');
   private readonly resultSub = must('result-sub');
   private readonly resultStats = must('result-stats');
+  private readonly difficultyEl = must('difficulty');
+  private readonly pauseEl = document.getElementById('screen-pause');
   private countdownTimer: number | null = null;
+  private difficultyValue: Difficulty = 'medium';
 
   constructor(private readonly hooks: ScreenHooks) {
     this.ready.addEventListener('click', () => this.startCountdown());
@@ -40,6 +45,51 @@ export class Screens {
       this.hooks.onLobby();
     });
     this.buildSlots();
+    this.difficultyValue = loadSettings().difficulty;
+    this.renderDifficulty();
+  }
+
+  get difficulty(): Difficulty {
+    return this.difficultyValue;
+  }
+
+  /** Lobby difficulty picker (Easy / Medium / Hard / Expert). */
+  private renderDifficulty(): void {
+    this.difficultyEl.replaceChildren();
+    for (const id of DIFFICULTY_ORDER) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = DIFFICULTIES[id].label;
+      button.title = DIFFICULTIES[id].blurb;
+      button.dataset.difficulty = id;
+      button.setAttribute('aria-pressed', String(id === this.difficultyValue));
+      button.className = id === this.difficultyValue ? 'active' : '';
+      button.addEventListener('click', () => this.setDifficulty(id));
+      this.difficultyEl.append(button);
+    }
+  }
+
+  setDifficulty(id: Difficulty): void {
+    this.difficultyValue = id;
+    saveSettings({ ...loadSettings(), difficulty: id });
+    for (const button of Array.from(this.difficultyEl.querySelectorAll<HTMLButtonElement>('button'))) {
+      const active = button.dataset.difficulty === id;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    this.hooks.onDifficultyChange(id);
+  }
+
+  showPause(): void {
+    this.pauseEl?.classList.remove('hidden');
+  }
+
+  hidePause(): void {
+    this.pauseEl?.classList.add('hidden');
+  }
+
+  get isPausedVisible(): boolean {
+    return this.pauseEl !== null && !this.pauseEl.classList.contains('hidden');
   }
 
   private buildSlots(): void {
@@ -63,6 +113,7 @@ export class Screens {
   showTitle(): void {
     this.title.classList.remove('hidden');
     this.result.classList.add('hidden');
+    this.hidePause();
     this.resetReady();
   }
 
@@ -155,6 +206,10 @@ export class Screens {
 
   get isResultVisible(): boolean {
     return !this.result.classList.contains('hidden');
+  }
+
+  get isHowVisible(): boolean {
+    return !this.how.classList.contains('hidden');
   }
 
   get isTitleVisible(): boolean {

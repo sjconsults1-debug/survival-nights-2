@@ -9,7 +9,7 @@ import type { DreamHunter } from '../entities/DreamHunter';
 import type { Player } from '../entities/Player';
 import type { MatchContext } from '../game/types';
 import type { Cell } from '../game/World';
-import { strikeDoor, strikePlayer } from './CombatSystem';
+import { castCurse, strikeDoor, strikePlayer } from './CombatSystem';
 
 const ATTACK_REACH = 1.35;
 
@@ -23,7 +23,9 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
   }
 
   monster.hitFlash = Math.max(0, monster.hitFlash - dt);
+  monster.levelFlash = Math.max(0, monster.levelFlash - dt);
   monster.pathCooldown = Math.max(0, monster.pathCooldown - dt);
+  monster.castCooldown = Math.max(0, monster.castCooldown - dt);
 
   // Safety net: a hunter whose HP has been drained is dead even if the final
   // blow came from a reflection rather than a turret.
@@ -45,6 +47,13 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
 
   if (monster.stunTimer > 0) {
     monster.stunTimer = Math.max(0, monster.stunTimer - dt);
+    // A stun interrupts the curse.
+    if (monster.casting) {
+      monster.casting = false;
+      monster.castTimer = 0;
+      monster.castCooldown = 2;
+      ctx.effects.text(monster.x, monster.y - 1, 'Curse broken', 1.2);
+    }
     return;
   }
 
@@ -109,10 +118,27 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
     }
 
     case 'attackingDoor': {
+      if (monster.casting) {
+        monster.castTimer -= dt;
+        if (monster.castTimer <= 0) {
+          monster.casting = false;
+          castCurse(ctx, current);
+          monster.attackTimer = attackInterval(current, monster);
+        }
+        break;
+      }
       if (!current.door.alive) {
         monster.state = 'breaching';
         monster.path = [];
         monster.attackTimer = 0;
+        break;
+      }
+      if (monster.level >= MONSTER.castFromLevel && monster.castCooldown <= 0) {
+        monster.casting = true;
+        monster.castTimer = MONSTER.castDuration;
+        monster.castCooldown = MONSTER.castEvery;
+        ctx.effects.burst('cast', monster.x, monster.y, 1.2, 0.6);
+        if (!current.isBot) ctx.notify('The Dream Hunter is channelling a curse!', 'danger');
         break;
       }
       monster.patrolTimer += dt;

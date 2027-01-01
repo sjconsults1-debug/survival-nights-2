@@ -25,6 +25,7 @@
             <div class="currency" title="Dream shards"><i class="icon-shard"></i><span id="shard-value">0</span></div>
           </div>
           <button id="btn-shop" class="round-btn" type="button" aria-label="Dream shop">Shop</button>
+          <button id="btn-pause" class="round-btn" type="button" aria-label="Pause">II</button>
           <button id="btn-settings" class="round-btn" type="button" aria-label="Settings">Menu</button>
         </header>
 
@@ -39,6 +40,8 @@
         <div id="countdown" class="hidden"><span id="countdown-value">21</span><small>s</small></div>
 
         <div id="notifications" class="hidden"></div>
+
+        <div id="joystick" class="hidden" aria-hidden="true"><div class="joystick-knob" id="joystick-knob"></div></div>
 
         <div id="actions" class="hidden">
           <button id="btn-shield" class="action-btn shield" type="button">
@@ -114,8 +117,20 @@
             <p class="versus">VS</p>
             <div class="lobby-slots" id="lobby-slots"></div>
             <p class="lobby-note" id="lobby-note">Claim a room. Grow gold. Hold the door.</p>
+            <div class="difficulty" id="difficulty" role="group" aria-label="Bot difficulty"></div>
             <button id="btn-ready" class="big-btn" type="button">Ready</button>
             <button id="btn-how" class="ghost-btn" type="button">How to play</button>
+          </div>
+        </section>
+
+        <!-- pause -->
+        <section id="screen-pause" class="screen hidden">
+          <div class="lobby pause">
+            <h2>Paused</h2>
+            <p class="lobby-note" id="pause-note">The Dream Hunter is waiting for you.</p>
+            <button id="btn-resume" class="big-btn" type="button">Resume</button>
+            <button id="btn-restart" class="ghost-btn" type="button">Restart match</button>
+            <button id="btn-quit" class="ghost-btn" type="button">Back to lobby</button>
           </div>
         </section>
 
