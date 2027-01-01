@@ -3,7 +3,7 @@
  * Damage is applied on fixed-step timers, never per rendered frame (§19).
  */
 
-import { MATCH, MODIFIERS, MONSTER, REPAIR, SHIELD, SHOP_EFFECTS } from '../game/GameConfig';
+import { DIFFICULTIES, MATCH, MODIFIERS, MONSTER, REPAIR, SHIELD, SHOP_EFFECTS } from '../game/GameConfig';
 import type { Player } from '../entities/Player';
 import type { MatchContext } from '../game/types';
 import { upgradeCurrency, spend } from './BuildingSystem';
@@ -77,8 +77,9 @@ export function killMonster(ctx: MatchContext, killer: Player): void {
   monster.hitFlash = 0;
   ctx.effects.burst('death', monster.x, monster.y, 2, 1.1);
   ctx.notify(`${killer.name} felled the Dream Hunter (Lv.${monster.level})`, 'good');
-  killer.gold += MONSTER.rewardGold;
-  ctx.awardShards(killer, MONSTER.rewardShards);
+  const reward = ctx.difficulty ? DIFFICULTIES[ctx.difficulty].hunterReward : 1;
+  killer.gold += MONSTER.rewardGold * reward;
+  ctx.awardShards(killer, Math.round(MONSTER.rewardShards * reward));
   ctx.monstersFelled += 1;
   killer.clampResources();
 }
@@ -88,7 +89,9 @@ export function strikeDoor(ctx: MatchContext, player: Player, rng: () => number 
   const monster = ctx.monster;
   if (!player.alive || !player.door.alive) return player.door.hp <= 0;
 
-  let damage = monster.stats.doorDamage;
+  // Flat level damage, but never less than a fraction of the door's own pool so
+  // that upgraded doors cannot become unbreakable.
+  let damage = Math.max(monster.stats.doorDamage, player.door.maxHp * MONSTER.doorDamageFraction);
   if (player.shielded) damage *= SHIELD.damageMultiplier;
   if (player.hasShopItem('aegis')) damage *= 1 - SHOP_EFFECTS.aegisDoorReduction;
 

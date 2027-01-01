@@ -87,7 +87,7 @@ export class Match implements MatchContext {
   // ---------------------------------------------------------------- context
 
   get human(): Player {
-    return this.players[0];
+    return this.players.find((player) => !player.isBot) ?? this.players[0];
   }
 
   get alivePlayers(): Player[] {
@@ -227,10 +227,20 @@ export class Match implements MatchContext {
     player.y = Math.max(0.4, Math.min(this.world.rows - 0.4, player.y));
   }
 
+  /** Seconds left before dawn, never negative. */
+  get dawnIn(): number {
+    return Math.max(0, MATCH.dawnSeconds - this.time);
+  }
+
   private checkVictory(): void {
     if (this.state !== 'playing') return;
     if (!this.human.alive) {
       this.state = 'defeat';
+      return;
+    }
+    if (this.time >= MATCH.dawnSeconds) {
+      this.state = 'victory';
+      this.notify('Dawn breaks. The Dream Hunter retreats into the walls.', 'level');
       return;
     }
     if (this.aliveCount === 1) {
@@ -300,7 +310,11 @@ export class Match implements MatchContext {
     resetBuildingIds();
     this.players.length = 0;
     this.world.rooms.forEach((room) => this.players.push(new Player(room.id, room)));
+    // Rooms are created in a shuffled order; keep the roster indexed by player
+    // index so `players[i]` and `players.find(p => p.index === i)` always agree.
+    this.players.sort((a, b) => a.index - b.index);
     this.monster.reset();
+    this.monster.level = DIFFICULTIES[this.difficulty].hunterLevel;
     this.monster.spawnTimer = MATCH.countdown;
     this.effects.clear();
     this.tutorial.reset();

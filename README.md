@@ -16,14 +16,16 @@ game is ~75 kB of JavaScript and runs offline once built.
 The current, most complete build of the spec lives in
 [`survival-night/`](survival-night/README.md): claim one of six rooms in a haunted mansion, grow
 gold with your beds, upgrade the door, build turrets and workshops, and outlast the Dream Hunter —
-with five bots playing by the same rules at Easy / Medium / Hard / Expert difficulty. Fully 2D,
-fully offline: animated survivors and monster, animated buildings, no external assets.
+with five bots playing by the same rules at Easy / Medium / Hard / Expert difficulty. Rendered with
+**Phaser 3** (TypeScript + Vite) over a DOM HUD, fully offline: animated survivors and monster,
+animated buildings, no external assets — every texture is baked from code at startup.
+See [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md) for the layer map.
 
 ```bash
 cd survival-night
 npm install
 npm run dev          # http://localhost:5175
-npm test             # 82 tests
+npm test             # 99 tests  (incl. a full 1-human + 5-bot match)
 npm run sprites      # re-export docs/sprites/*.png (532 animation frames)
 ```
 

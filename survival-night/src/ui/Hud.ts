@@ -20,6 +20,8 @@ export class Hud {
   private readonly missionIndex: HTMLElement;
   private readonly missionText: HTMLElement;
   private readonly missionStatus: HTMLElement;
+  private readonly dawn: HTMLElement;
+  private readonly dawnValue: HTMLElement;
   private readonly countdown: HTMLElement;
   private readonly countdownValue: HTMLElement;
   private readonly notifications: HTMLElement;
@@ -50,6 +52,8 @@ export class Hud {
     this.missionIndex = must(doc, 'mission-index');
     this.missionText = must(doc, 'mission-text');
     this.missionStatus = must(doc, 'mission-status');
+    this.dawn = must(doc, 'dawn');
+    this.dawnValue = must(doc, 'dawn-value');
     this.countdown = must(doc, 'countdown');
     this.countdownValue = must(doc, 'countdown-value');
     this.notifications = must(doc, 'notifications');
@@ -66,7 +70,14 @@ export class Hud {
   }
 
   setVisible(visible: boolean): void {
-    for (const el of [this.topBar, this.roster, this.missionEl, this.notifications, this.actions]) {
+    for (const el of [
+      this.topBar,
+      this.roster,
+      this.missionEl,
+      this.dawn,
+      this.notifications,
+      this.actions,
+    ]) {
       el.classList.toggle('hidden', !visible);
     }
     if (!visible) this.countdown.classList.add('hidden');
@@ -80,9 +91,19 @@ export class Hud {
 
     this.syncRoster(match);
     this.syncMission(match);
+    this.syncDawn(match);
     this.syncCountdown(match);
     this.syncNotifications(match);
     this.syncActions(match);
+  }
+
+  /** "Dawn 4:12" pill — the match's win condition countdown. */
+  private syncDawn(match: Match): void {
+    const left = match.dawnIn;
+    const minutes = Math.floor(left / 60);
+    const seconds = Math.floor(left % 60);
+    this.dawnValue.textContent = `${minutes}:${String(seconds).padStart(2, '0')}`;
+    this.dawn.classList.toggle('urgent', left <= 60);
   }
 
   private syncRoster(match: Match): void {

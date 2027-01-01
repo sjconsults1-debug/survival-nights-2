@@ -655,8 +655,11 @@ describe('long simulation stability', () => {
 });
 
 describe('bot difficulty (spec §5)', () => {
+  // Bot skill is measured without the hunter in play: difficulty also scales
+  // the hunter, so leaving it in would confound the economy comparison.
   const investment = (difficulty: 'easy' | 'medium' | 'hard' | 'expert') => {
     const match = new Match({ rng: () => 0.5, difficulty });
+    match.monster.spawnTimer = 10_000;
     advance(match, 240);
     const bots = match.players.filter((player) => player.isBot && player.alive);
     return {
