@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#06070a" />
+    <title>Survival Night — room defence</title>
+    <meta
+      name="description"
+      content="Survival Night: claim a haunted room, grow gold with your beds, build turrets and outlast the Dream Hunter."
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="shell">
+      <div id="stage">
+        <canvas id="game" width="420" height="760" aria-label="Survival Night game view"></canvas>
+
+        <!-- top bar -->
+        <header id="top-bar" class="hidden">
+          <button id="btn-back" class="diamond-btn blue" type="button" aria-label="Back to lobby"></button>
+          <div id="currencies">
+            <div class="currency" title="Gold"><i class="icon-coin"></i><span id="gold-value">0</span></div>
+            <div class="currency" title="Energy"><i class="icon-bolt"></i><span id="energy-value">0</span></div>
+            <div class="currency" title="Dream shards"><i class="icon-shard"></i><span id="shard-value">0</span></div>
+          </div>
+          <button id="btn-shop" class="round-btn" type="button" aria-label="Dream shop">Shop</button>
+          <button id="btn-settings" class="round-btn" type="button" aria-label="Settings">Menu</button>
+        </header>
+
+        <div id="roster" class="hidden"></div>
+
+        <div id="mission" class="hidden">
+          <span id="mission-index">1</span>
+          <span id="mission-text">Inspect your bed</span>
+          <span id="mission-status" class="undone">Undone</span>
+        </div>
+
+        <div id="countdown" class="hidden"><span id="countdown-value">21</span><small>s</small></div>
+
+        <div id="notifications" class="hidden"></div>
+
+        <div id="actions" class="hidden">
+          <button id="btn-shield" class="action-btn shield" type="button">
+            <i class="icon-shield"></i><span>Shield</span><em id="shield-note"></em>
+          </button>
+          <button id="btn-fix" class="action-btn fix" type="button">
+            <i class="icon-fix"></i><span>Fix</span><em id="fix-note"></em>
+          </button>
+        </div>
+
+        <!-- build menu -->
+        <section id="panel-build" class="panel hidden" aria-label="Build menu">
+          <div class="panel-head">
+            <h2>Build</h2>
+            <button class="diamond-btn red close" type="button" data-close="panel-build" aria-label="Close"></button>
+          </div>
+          <div class="tabs" id="build-tabs"></div>
+          <div class="panel-body" id="build-list"></div>
+        </section>
+
+        <!-- upgrade / inspect panel -->
+        <section id="panel-upgrade" class="panel hidden" aria-label="Upgrade panel">
+          <div class="panel-head">
+            <h2 id="upgrade-title">Building</h2>
+            <button class="diamond-btn red close" type="button" data-close="panel-upgrade" aria-label="Close"></button>
+          </div>
+          <div class="panel-body" id="upgrade-body"></div>
+        </section>
+
+        <!-- dream shop -->
+        <section id="panel-shop" class="panel hidden" aria-label="Dream shop">
+          <div class="panel-head">
+            <h2>Dream Shop</h2>
+            <div class="shop-currency"><i class="icon-shard"></i><span id="shop-shards">0</span></div>
+            <button class="diamond-btn red close" type="button" data-close="panel-shop" aria-label="Close"></button>
+          </div>
+          <div class="tabs" id="shop-tabs"></div>
+          <div class="panel-body" id="shop-list"></div>
+        </section>
+
+        <!-- settings -->
+        <section id="panel-settings" class="panel hidden" aria-label="Settings">
+          <div class="panel-head">
+            <h2>Settings</h2>
+            <button class="diamond-btn red close" type="button" data-close="panel-settings" aria-label="Close"></button>
+          </div>
+          <div class="panel-body settings-body">
+            <label class="slider">Music <input id="music-range" type="range" min="0" max="100" value="50" /></label>
+            <label class="slider">Sound <input id="sfx-range" type="range" min="0" max="100" value="70" /></label>
+            <label class="toggle">Mute <input id="mute-toggle" type="checkbox" /></label>
+            <label class="toggle"
+              >Graphics
+              <select id="quality-select">
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </label>
+            <button id="btn-fullscreen" class="wide-btn" type="button">Fullscreen</button>
+            <button id="btn-reset" class="wide-btn danger" type="button">Reset progress</button>
+            <p class="settings-note">Keys: WASD / arrows to move · Space shield · F fix · Esc close panel · click a green + to build</p>
+          </div>
+        </section>
+
+        <!-- title / lobby -->
+        <section id="screen-title" class="screen">
+          <div class="lobby">
+            <p class="eyebrow">Haunted house · 6 survivors</p>
+            <div class="hunter-card">
+              <div class="hunter-portrait"><i class="hunter-eye"></i></div>
+              <span>Dream Hunter</span>
+            </div>
+            <p class="versus">VS</p>
+            <div class="lobby-slots" id="lobby-slots"></div>
+            <p class="lobby-note" id="lobby-note">Claim a room. Grow gold. Hold the door.</p>
+            <button id="btn-ready" class="big-btn" type="button">Ready</button>
+            <button id="btn-how" class="ghost-btn" type="button">How to play</button>
+          </div>
+        </section>
+
+        <!-- how to play -->
+        <section id="screen-how" class="screen hidden">
+          <div class="lobby howto">
+            <h2>How to play</h2>
+            <ol>
+              <li>Your bed makes gold. Tap it, then upgrade it.</li>
+              <li>Better beds need better doors — upgrade the door first.</li>
+              <li>Tap an empty tile (green +) to build Ballistas and workshops.</li>
+              <li>Moon Energy makes energy for the high-tech buildings.</li>
+              <li>When the Dream Hunter arrives, use <b>Shield</b> and <b>Fix</b> to survive.</li>
+              <li>Be the last survivor to win the night.</li>
+            </ol>
+            <button class="ghost-btn" type="button" data-close-screen="screen-how">Back</button>
+          </div>
+        </section>
+
+        <!-- result -->
+        <section id="screen-result" class="screen hidden">
+          <div class="lobby result">
+            <div class="result-portrait"><canvas id="result-portrait" width="96" height="96"></canvas></div>
+            <h2 id="result-title">Survived</h2>
+            <p id="result-sub" class="lobby-note"></p>
+            <ul class="result-stats" id="result-stats"></ul>
+            <button id="btn-replay" class="big-btn" type="button">Play again</button>
+            <button id="btn-lobby" class="ghost-btn" type="button">Back to lobby</button>
+          </div>
+        </section>
+
+        <div id="loading" class="screen">
+          <div class="lobby"><h2>Survival Night</h2><p class="lobby-note">Lighting the lanterns…</p></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

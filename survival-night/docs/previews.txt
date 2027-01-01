@@ -1,0 +1,5 @@
+preview-01-room.png — A fresh room: bed, door, buildable tiles
+preview-02-defence.png — Turrets, Moon Energy and a workshop bench
+preview-03-hunter.png — The Dream Hunter breaks through the door
+preview-04-shield.png — Shield up, energy flowing, gold floating
+preview-05-door.png — The hunter hammers a damaged door while the survivor watches
