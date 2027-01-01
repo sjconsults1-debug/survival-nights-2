@@ -89,7 +89,8 @@ export class Game {
   doorLevel = 1;
   doorHp = doorMaxHp(1);
   sleeping = false;
-  allyHelp = false;
+  /** One free revival per run — the future rewarded-ad slot. */
+  revivesLeft = 1;
 
   turrets: Turret[] = [];
   traps: Trap[] = [];
@@ -136,6 +137,7 @@ export class Game {
     this.doorLevel = 1;
     this.doorHp = doorMaxHp(1);
     this.sleeping = false;
+    this.revivesLeft = 1;
     this.turrets = [];
     this.traps = [];
     this.enemies = [];
@@ -493,6 +495,40 @@ export class Game {
     ally.hp = Math.min(ally.maxHp, ally.hp + 40);
     this.sfx('build');
     this.emit({ type: 'toast', text: `${ally.name} reinforced (+40 HP)`, tone: 'good' });
+    return true;
+  }
+
+  /**
+   * Pulls the run back from the brink: clears the board, restores 40 % door
+   * integrity and gives a short build phase at the same wave.
+   */
+  revive(): boolean {
+    if (this.phase !== 'gameover' || this.revivesLeft <= 0) return false;
+    this.revivesLeft--;
+    this.phase = 'build';
+    this.enemies = [];
+    this.projectiles = [];
+    this.spawnQueue = [];
+    this.spawnIndex = 0;
+    this.waveClock = 0;
+    this.doorHp = Math.max(1, Math.round(this.doorMax * 0.4));
+    this.buildDuration = Math.max(12, buildDuration(this.wave) * 0.6);
+    this.buildTimer = this.buildDuration;
+    this.shake = 0;
+    this.hurtFlash = 0;
+    this.sleeping = false;
+    for (const door of this.map.doors) {
+      const c = tileCenter(door);
+      this.burst(c.x, c.y, 22, '#8ef06a', 110);
+    }
+    this.sfx('levelUp');
+    this.emit({
+      type: 'banner',
+      text: 'SECOND WIND',
+      sub: `DOOR AT ${Math.round(this.doorHp)} HP`,
+      tone: 'good',
+      duration: 2,
+    });
     return true;
   }
 

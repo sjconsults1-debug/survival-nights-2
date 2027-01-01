@@ -35,6 +35,16 @@ const hud = new Hud(game, renderer, save, {
     sfx.play('click');
     lastFrame = performance.now();
   },
+  onRevive() {
+    if (!game.revive()) {
+      hud.reopenGameOver();
+      return;
+    }
+    hud.refresh();
+    paused = false;
+    setLocked(false);
+    lastFrame = performance.now();
+  },
   onRetry() {
     game.reset();
     hud.refresh();

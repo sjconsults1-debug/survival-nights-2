@@ -323,8 +323,11 @@ sink-to-faucet ratio.
 
 Built to avoid the reference game's "ad wall" reputation:
 
-- **Rewarded only, opt-in.** One "second wind" revive per run at 40 % door HP, one
-  "double wave reward" offer per run. No interstitials mid-wave, no forced ads.
+- **Rewarded only, opt-in.** The "second wind" revive (one per run, 40 % door HP, shorter
+  build phase) already ships as a **free** button on the death screen — in production the
+  same button becomes the rewarded-ad placement, so the flow is validated before any SDK is
+  added. One "double wave reward" offer per run is the second slot. No interstitials
+  mid-wave, no forced ads.
 - **IAP, cosmetic first.** Room skins, a character bundle, and a one-off "remove ads" SKU that
   also grants the daily reward automatically.
 - **Guardrails.** Rewarded value is ≤50 % of a wave's gold; no pay-to-win stat boosts in the

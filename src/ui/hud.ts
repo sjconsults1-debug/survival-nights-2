@@ -20,6 +20,8 @@ import {
   turretStats,
   turretUpgradeCost,
   turretSellValue,
+  waveComposition,
+  isBossWave,
 } from '../game/economy';
 import { tileAt } from '../game/map';
 import type { Game } from '../game/game';
@@ -28,6 +30,7 @@ import type { Renderer } from '../render/renderer';
 import type { SaveData } from '../save';
 
 export interface HudHooks {
+  onRevive(): void;
   onStart(): void;
   onRetry(): void;
   onMenu(): void;
@@ -77,6 +80,8 @@ export class Hud {
   private readonly bestEl = el('best-record');
   private readonly overSub = el('over-sub');
   private readonly overStats = el('over-stats');
+  private readonly reviveBtn = el<HTMLButtonElement>('btn-revive');
+  private readonly reviveNote = el('revive-note');
   private readonly soundBtn = el<HTMLButtonElement>('btn-sound');
   private readonly pauseMuteBtn = el<HTMLButtonElement>('btn-pause-mute');
   private readonly nightEl = el('night-label');
@@ -131,6 +136,10 @@ export class Hud {
     el<HTMLButtonElement>('btn-play').addEventListener('click', () => {
       this.hide(this.overlayStart);
       this.hooks.onStart();
+    });
+    this.reviveBtn.addEventListener('click', () => {
+      this.hide(this.overlayOver);
+      this.hooks.onRevive();
     });
     el<HTMLButtonElement>('btn-retry').addEventListener('click', () => {
       this.hide(this.overlayOver);
@@ -540,6 +549,11 @@ export class Hud {
     this.refreshRecord();
   }
 
+  /** Re-opens the death screen, e.g. when a revive was refused. */
+  reopenGameOver(): void {
+    this.show(this.overlayOver);
+  }
+
   private showGameOver(wave: number, kills: number, gold: number): void {
     const isRecord = wave > this.save.bestWave;
     this.overSub.textContent = isRecord
@@ -550,6 +564,9 @@ export class Hud {
       <div><span>MONSTERS KILLED</span><b>${kills}</b></div>
       <div><span>GOLD EARNED</span><b>${gold}</b></div>
       <div><span>BEST WAVE</span><b>${Math.max(this.save.bestWave, wave)}</b></div>`;
+    const canRevive = (this.game.revivesLeft ?? 0) > 0;
+    this.reviveBtn.classList.toggle('hidden', !canRevive);
+    this.reviveNote.classList.toggle('hidden', !canRevive);
     this.closePanel();
     this.show(this.overlayOver);
     this.refreshRecord();
@@ -610,7 +627,12 @@ export class Hud {
       this.btnSleep.querySelector('.dock-label')!.textContent = game.sleeping ? 'ASLEEP' : 'SLEEP';
     }
 
-    this.waveEl.textContent = `WAVE ${game.wave}`;
+    if (game.phase === 'build') {
+      const incoming = waveComposition(game.wave).length;
+      this.waveEl.textContent = `WAVE ${game.wave} · ${incoming} INCOMING${isBossWave(game.wave) ? ' · BOSS' : ''}`;
+    } else {
+      this.waveEl.textContent = `WAVE ${game.wave} · ${game.enemies.length + game.pendingSpawns} LEFT`;
+    }
     if (game.phase === 'build') {
       this.phaseEl.textContent = `BUILD ${fmtTime(game.buildTimer)}`;
       this.timerFill.style.width = `${Math.max(0, Math.min(1, game.buildTimer / game.buildDuration)) * 100}%`;

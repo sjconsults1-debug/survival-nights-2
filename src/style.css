@@ -755,6 +755,25 @@ body {
   }
 }
 
+.big-btn.revive {
+  background: linear-gradient(180deg, #a9f58a, #4fc24a);
+  border-color: #d6ffc4;
+  box-shadow: 0 6px 0 #23601f, 0 12px 26px rgba(0, 0, 0, 0.5);
+  font-size: 19px;
+  animation: none;
+}
+
+.revive-note {
+  margin: -4px 0 2px;
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  color: #9c92a6;
+}
+
+.hidden {
+  display: none !important;
+}
+
 .link-btn {
   background: none;
   border: none;
@@ -844,6 +863,9 @@ body {
 
 .stat-chip .stat-value {
   display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   font-weight: 800;
   color: #f4e9d0;

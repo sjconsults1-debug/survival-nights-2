@@ -60,6 +60,7 @@ function boot(): Harness {
   const renderer = new Renderer(canvas, game);
   const calls: string[] = [];
   const hooks: HudHooks = {
+    onRevive: () => calls.push('revive'),
     onStart: () => calls.push('start'),
     onRetry: () => calls.push('retry'),
     onMenu: () => calls.push('menu'),
@@ -136,6 +137,21 @@ describe('HUD + renderer', () => {
     const over = document.getElementById('overlay-over') as HTMLElement;
     expect(over.classList.contains('hidden')).toBe(false);
     expect((document.getElementById('over-stats') as HTMLElement).textContent).toContain('MONSTERS KILLED');
+  });
+
+  it('offers a single second wind after dying', () => {
+    const h = boot();
+    h.game.damageDoor(999999);
+    h.hud.handleEvents(h.game.drainEvents());
+    const revive = document.getElementById('btn-revive') as HTMLButtonElement;
+    expect(revive.classList.contains('hidden')).toBe(false);
+    revive.click();
+    expect(h.calls).toContain('revive');
+    expect(h.game.revive()).toBe(true);
+    expect(h.game.phase).toBe('build');
+    expect(h.game.doorHp).toBeGreaterThan(0);
+    h.game.damageDoor(999999);
+    expect(h.game.revive()).toBe(false);
   });
 
   it('opens the pause overlay through the pause button', () => {

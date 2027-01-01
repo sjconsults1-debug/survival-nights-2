@@ -74,6 +74,8 @@ the first few waves — the build/sleep trade-off is the whole game.
   offsets so hordes don't stack, attack parking around the door.
 - **Team meta** — four survivor cards with HP, reinforce/revive costs, and a difficulty buff
   when their rooms fall.
+- **Second wind** — one free revival per run (40 % door HP, shorter build phase), wired as the
+  future rewarded-ad placement.
 - **Presentation** — procedural cartoon art, brick/tile floor bake, sconces, blood stains,
   crates, cobwebs, floating gold and "Level Up" text, WebAudio synth SFX, mobile-first HUD.
 - **Testability** — pure economy/map modules under unit test, a balance simulation, and a

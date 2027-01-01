@@ -34,7 +34,7 @@
         <div id="allies" aria-label="Teammates"></div>
 
         <div id="canvas-wrap">
-          <canvas id="game"></canvas>
+          <canvas id="game" aria-label="Your room and the haunted house corridors"></canvas>
           <div id="banner" class="banner" role="status" aria-live="polite"></div>
           <div id="toasts" class="toasts"></div>
           <div id="hint" class="hint hidden"></div>
@@ -67,6 +67,8 @@
               <h1 class="game-title danger">YOU<br />DIED</h1>
               <p id="over-sub" class="pitch">The door gave way at wave 1.</p>
               <div class="stats-grid" id="over-stats"></div>
+              <button id="btn-revive" class="big-btn revive">SECOND WIND</button>
+              <p id="revive-note" class="revive-note">Free once per run — the future rewarded-ad slot</p>
               <button id="btn-retry" class="big-btn">TRY AGAIN</button>
               <button id="btn-menu" class="link-btn">BACK TO TITLE</button>
             </div>
