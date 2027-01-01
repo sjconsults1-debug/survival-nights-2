@@ -10,14 +10,20 @@
     "preview": "vite preview --host 0.0.0.0 --port 4175",
     "test": "vitest run",
     "shots": "vite-node tools/preview.ts",
-    "sprites": "vite-node tools/sprites.ts"
+    "sprites": "vite-node tools/sprites.ts",
+    "shot:phaser": "vite-node tools/phaser-shot.ts"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@resvg/resvg-js": "^2.6.2",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.10.2",
     "jsdom": "^25.0.1",
     "typescript": "^5.6.3",
     "vite": "^6.0.7",
     "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0"
   }
 }

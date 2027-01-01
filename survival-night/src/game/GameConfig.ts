@@ -401,6 +401,12 @@ export const MONSTER = {
   hpPerLevel: 450,
   baseDoorDamage: 55,
   doorDamagePerLevel: 18,
+  /**
+   * Door damage also scales with the door's own health pool, so an upgraded
+   * door never becomes unbreakable for a low-level hunter: about 22 blows
+   * (≈31 s of hammering) at any tier before level scaling speeds it up.
+   */
+  doorDamageFraction: 0.045,
   basePlayerDamage: 14,
   playerDamagePerLevel: 4,
   attackInterval: 1.4,
@@ -409,6 +415,21 @@ export const MONSTER = {
   speedPerLevel: 0.18,
   /** Seconds of door beating before it gives up and hunts elsewhere. */
   patrolSeconds: 42,
+  /** A door this close to breaking is worth staying for (patrol time doubles). */
+  finishThreshold: 0.25,
+  /** Chance the hunter ignores the "least recently hunted" rule and wanders. */
+  wanderChance: 0.3,
+  /**
+   * Seconds at the start of the night during which the hunter will not target
+   * the human survivor, giving them time to build their first defence.
+   */
+  humanGrace: 60,
+  /**
+   * Seconds before the hunter loses interest in its current victim and picks
+   * another room. Without this a single repairing survivor can hold one door
+   * forever and nobody ever gets eliminated.
+   */
+  targetRotate: 50,
   /** After escaping it heals to this fraction of max HP and gains a level. */
   escapeHealFraction: 0.5,
   /** Escape when its health drops below this fraction. */
@@ -560,6 +581,13 @@ export interface DifficultyDef {
   shopEagerness: number;
   /** Uses the Shield ability when its door is close to breaking. */
   usesShield: boolean;
+  /**
+   * Dream Hunter level when the night begins. Difficulty has to change the
+   * threat, not just the bots, or a passive player never feels it.
+   */
+  hunterLevel: number;
+  /** Multiplier on the Dream Hunter's gold reward at this difficulty. */
+  hunterReward: number;
 }
 
 export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
@@ -576,6 +604,8 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     techEagerness: 0.2,
     shopEagerness: 0.1,
     usesShield: false,
+    hunterLevel: 1,
+    hunterReward: 1,
   },
   medium: {
     id: 'medium',
@@ -590,6 +620,8 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     techEagerness: 0.55,
     shopEagerness: 0.35,
     usesShield: false,
+    hunterLevel: 1,
+    hunterReward: 1.15,
   },
   hard: {
     id: 'hard',
@@ -604,6 +636,8 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     techEagerness: 0.8,
     shopEagerness: 0.6,
     usesShield: true,
+    hunterLevel: 2,
+    hunterReward: 1.3,
   },
   expert: {
     id: 'expert',
@@ -618,6 +652,8 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     techEagerness: 1,
     shopEagerness: 0.85,
     usesShield: true,
+    hunterLevel: 3,
+    hunterReward: 1.5,
   },
 };
 
@@ -632,6 +668,12 @@ export const MATCH = {
   botThinkInterval: 1.5,
   /** Seconds before a felled or escaped Dream Hunter returns, stronger. */
   respawnDelay: 6,
+  /**
+   * The night lasts this long. Survive until dawn and the hunter retreats —
+   * this is the game's win condition, so a match always terminates even if
+   * every survivor is still standing.
+   */
+  dawnSeconds: 420,
 } as const;
 
 export const CAMERA = {

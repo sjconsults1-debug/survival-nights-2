@@ -21,7 +21,16 @@ import { Building } from '../entities/Building';
 import type { Player } from '../entities/Player';
 import type { DreamHunter } from '../entities/DreamHunter';
 import type { Camera } from './Camera';
-import { bar, glow, label, OUTLINE, roundedRect, type Ctx2D } from './draw';
+import { bar, glow, label, roundedRect, type Ctx2D } from './draw';
+import {
+  paintBedSprite,
+  paintBuildingSprite,
+  paintDoorSprite,
+  paintRoomDecor,
+  paintRoomTrim,
+  paintTile,
+} from './paint';
+export { paintBedSprite } from './paint';
 
 export interface RenderOptions {
   selected?: Cell | null;
@@ -32,152 +41,6 @@ export interface RenderOptions {
   dt?: number;
   /** Low-quality mode drops glows, cobwebs and most particles. */
   lowQuality?: boolean;
-}
-
-const hash = (x: number, y: number): number => {
-  const h = (x * 73856093) ^ (y * 19349663);
-  return ((h >>> 0) % 1000) / 1000;
-};
-
-/**
- * Bed progression art. Each level gets a distinct silhouette so the player can
- * read the upgrade without opening the panel (spec §7).
- */
-export function paintBedSprite(ctx: Ctx2D, level: number, x: number, y: number, w: number, h: number): void {
-  const outline = (width = 1.6): void => {
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  };
-  const clamped = Math.max(1, Math.min(6, Math.round(level)));
-
-  // legs / posts behind the mattress
-  if (clamped === 1) {
-    ctx.fillStyle = '#3a2a1c';
-    roundedRect(ctx, x + 1, y + h * 0.2, w - 2, h * 0.8, 4);
-    ctx.fill();
-    outline(1.4);
-  } else {
-    ctx.fillStyle = clamped === 2 ? '#4b4a44' : clamped >= 5 ? '#5a4326' : '#4a3324';
-    roundedRect(ctx, x + 1, y + 2, w - 2, h - 4, 3);
-    ctx.fill();
-    outline(1.6);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(x + 3, y + h - 4, 2.5, 3);
-    ctx.fillRect(x + w - 5.5, y + h - 4, 2.5, 3);
-  }
-
-  // mattress
-  const mattressTop = clamped === 1 ? y + h * 0.28 : y + 4;
-  ctx.fillStyle = clamped === 1 ? '#8d8676' : clamped === 2 ? '#b9b4a6' : '#d9d2c2';
-  roundedRect(ctx, x + 3, mattressTop, w - 6, h * 0.3, 3);
-  ctx.fill();
-
-  // quilt / blanket
-  const quilt: Record<number, string> = {
-    1: '#5c4a3c',
-    2: '#6d6f6a',
-    3: '#7a4340',
-    4: '#3f5d7a',
-    5: '#5a3f7a',
-    6: '#7a5a20',
-  };
-  ctx.fillStyle = quilt[clamped];
-  roundedRect(ctx, x + 3, mattressTop + h * 0.2, w - 6, h - (mattressTop - y) - h * 0.22 - 3, 3);
-  ctx.fill();
-  outline(1.2);
-
-  // quilting stitches
-  if (clamped >= 3) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 1; i < 4; i++) {
-      const qx = x + 3 + ((w - 6) / 4) * i;
-      ctx.moveTo(qx, mattressTop + h * 0.22);
-      ctx.lineTo(qx, y + h - 4);
-    }
-    ctx.stroke();
-  }
-  if (clamped === 3) {
-    // torn corner
-    ctx.fillStyle = '#241a14';
-    ctx.beginPath();
-    ctx.moveTo(x + w - 12, y + h - 5);
-    ctx.lineTo(x + w - 4, y + h - 5);
-    ctx.lineTo(x + w - 6, y + h - 14);
-    ctx.closePath();
-    ctx.fill();
-  }
-  if (clamped === 1) {
-    // damp stains
-    ctx.fillStyle = 'rgba(38, 44, 30, 0.5)';
-    for (const [sx, sy, rx, ry] of [
-      [0.4, 0.7, 0.2, 0.12],
-      [0.7, 0.55, 0.12, 0.08],
-    ]) {
-      ctx.save();
-      ctx.translate(x + w * sx, y + h * sy);
-      ctx.scale(rx * w, ry * h);
-      ctx.beginPath();
-      ctx.arc(0, 0, 1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // pillows
-  const pillows = clamped >= 4 ? 2 : clamped >= 2 ? 1 : 0;
-  for (let i = 0; i < pillows; i++) {
-    const pw = (w - 10) / 2 - (pillows === 2 ? 1 : 0);
-    const px = x + 5 + i * (pw + 2);
-    ctx.fillStyle = clamped >= 5 ? '#f2e6c8' : '#e6dfcf';
-    roundedRect(ctx, px, y + 3, pillows === 2 ? pw : w - 10, h * 0.24, 3);
-    ctx.fill();
-    outline(1.1);
-  }
-
-  // headboard
-  if (clamped >= 4) {
-    ctx.fillStyle = clamped >= 5 ? '#7a5a2a' : '#5a3f2a';
-    roundedRect(ctx, x + 1, y - 3, w - 2, 5, 2);
-    ctx.fill();
-    outline(1.2);
-  }
-
-  // canopy for the best beds
-  if (clamped >= 5) {
-    ctx.strokeStyle = clamped >= 6 ? '#e8c87a' : '#8a6a3a';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(x + 2, y - 3);
-    ctx.lineTo(x + 2, y - 12);
-    ctx.moveTo(x + w - 2, y - 3);
-    ctx.lineTo(x + w - 2, y - 12);
-    ctx.moveTo(x + 2, y - 12);
-    ctx.lineTo(x + w - 2, y - 12);
-    ctx.stroke();
-    ctx.fillStyle = clamped >= 6 ? 'rgba(122, 90, 32, 0.72)' : 'rgba(90, 63, 122, 0.62)';
-    ctx.beginPath();
-    ctx.moveTo(x + 2, y - 12);
-    ctx.quadraticCurveTo(x + w / 2, y - 4, x + w - 2, y - 12);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // gold trim / crown on the top tiers
-  if (clamped >= 5) {
-    ctx.fillStyle = '#e8c87a';
-    for (let i = 0; i < 3; i++) {
-      const cx = x + w / 2 + (i - 1) * 5;
-      ctx.beginPath();
-      ctx.moveTo(cx - 2, y + h - 6);
-      ctx.lineTo(cx, y + h - 10);
-      ctx.lineTo(cx + 2, y + h - 6);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
 }
 
 export class SceneRenderer {
@@ -230,6 +93,7 @@ export class SceneRenderer {
    * sprite-sheet exporter so the sheets are generated from the same painters
    * the game uses (no second art pipeline that can drift).
    */
+  /** Draws one building sprite at an arbitrary position (sprite-sheet export). */
   paintBuildingSprite(
     ctx: Ctx2D,
     type: TowerId,
@@ -244,7 +108,7 @@ export class SceneRenderer {
     sprite.level = level;
     sprite.aim = aim;
     sprite.fireFlash = fireFlash;
-    this.drawBuilding(ctx, sprite, x, y, clock);
+    paintBuildingSprite(ctx, sprite, x, y, clock);
   }
 
   // ------------------------------------------------------------------ tiles
@@ -255,52 +119,10 @@ export class SceneRenderer {
     camera: Camera,
     bounds: { x0: number; y0: number; x1: number; y1: number },
   ): void {
-    const world = match.world;
     for (let y = bounds.y0; y <= bounds.y1; y++) {
       for (let x = bounds.x0; x <= bounds.x1; x++) {
-        const tile = world.tileAt(x, y);
-        if (!tile) continue;
-        if (tile === 'void') {
-          const screen = camera.worldToScreen(x, y);
-          const shade = hash(x, y);
-          ctx.fillStyle = shade > 0.72 ? '#0e1014' : '#0a0c10';
-          ctx.fillRect(screen.x, screen.y, TILE + 0.5, TILE + 0.5);
-          ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(screen.x + 0.5, screen.y + 0.5, TILE, TILE);
-          continue;
-        }
         const screen = camera.worldToScreen(x, y);
-        const room = world.roomOf(x, y);
-        const inHall = world.isHall(x, y);
-        const variation = hash(x, y);
-
-        if (tile === 'wall') {
-          ctx.fillStyle = variation > 0.5 ? PALETTE.wall : PALETTE.wallTop;
-          ctx.fillRect(screen.x, screen.y, TILE + 0.5, TILE + 0.5);
-          ctx.fillStyle = 'rgba(255,255,255,0.045)';
-          ctx.fillRect(screen.x + 1, screen.y + 1, TILE - 2, 3);
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.fillRect(screen.x + 1, screen.y + TILE - 4, TILE - 2, 3);
-          ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(screen.x + 0.5, screen.y + 0.5, TILE, TILE);
-          continue;
-        }
-
-        // floor
-        let colour: string = PALETTE.corridor;
-        if (room) colour = (x + y) % 2 === 0 ? PALETTE.roomFloor : PALETTE.roomFloorAlt;
-        else if (inHall) colour = (x + y) % 2 === 0 ? PALETTE.corridor : PALETTE.corridorAlt;
-        ctx.fillStyle = colour;
-        ctx.fillRect(screen.x, screen.y, TILE + 0.5, TILE + 0.5);
-        ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(screen.x + 0.5, screen.y + 0.5, TILE, TILE);
-        if (variation > 0.86) {
-          ctx.fillStyle = 'rgba(0,0,0,0.16)';
-          ctx.fillRect(screen.x + 6, screen.y + 8, TILE - 14, TILE - 16);
-        }
+        paintTile(ctx, match.world, x, y, screen.x, screen.y);
       }
     }
   }
@@ -315,20 +137,8 @@ export class SceneRenderer {
     for (const room of match.world.rooms) {
       const r = room.rect;
       if (r.x > bounds.x1 || r.x + r.w < bounds.x0 || r.y > bounds.y1 || r.y + r.h < bounds.y0) continue;
-      const topLeft = camera.worldToScreen(r.x, r.y);
-      const w = r.w * TILE;
-      const h = r.h * TILE;
-      ctx.save();
-      ctx.strokeStyle = 'rgba(6, 8, 10, 0.85)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(topLeft.x, topLeft.y, w, h);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(topLeft.x + 2.5, topLeft.y + 2.5, w - 5, h - 5);
-      const centreX = topLeft.x + w / 2;
-      const centreY = topLeft.y + h / 2;
-      glow(ctx, centreX, centreY, Math.max(w, h) * 0.55, 'rgba(150, 210, 170, 0.14)', 0.45);
-      ctx.restore();
+      const screen = camera.worldToScreen(r.x, r.y);
+      paintRoomTrim(ctx, room, screen.x, screen.y);
     }
   }
 
@@ -346,54 +156,8 @@ export class SceneRenderer {
       if (r.x > bounds.x1 + 2 || r.x + r.w < bounds.x0 - 2 || r.y > bounds.y1 + 2 || r.y + r.h < bounds.y0 - 2) {
         continue;
       }
-      const carpet = { x: r.x + 3, y: r.y + 3, w: Math.min(9, r.w - 6), h: Math.min(5, r.h - 6) };
-      const carpetScreen = camera.worldToScreen(carpet.x, carpet.y);
-      ctx.save();
-      ctx.fillStyle = 'rgba(64, 32, 34, 0.55)';
-      roundedRect(ctx, carpetScreen.x, carpetScreen.y, carpet.w * TILE, carpet.h * TILE, 5);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(196, 154, 96, 0.22)';
-      ctx.lineWidth = 1;
-      roundedRect(
-        ctx,
-        carpetScreen.x + 5,
-        carpetScreen.y + 5,
-        carpet.w * TILE - 10,
-        carpet.h * TILE - 10,
-        3,
-      );
-      ctx.stroke();
-
-      // wall sconces along the top wall, with a warm pool of light
-      for (const offset of [2, Math.floor(r.w / 2), r.w - 3]) {
-        const screen = camera.worldToScreen(r.x + offset, r.y - 0.35);
-        if (!low) glow(ctx, screen.x, screen.y + 6, 44, 'rgba(255, 176, 96, 0.32)', 0.5);
-        ctx.fillStyle = '#241c14';
-        ctx.fillRect(screen.x - 2.5, screen.y + 2, 5, 9);
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(screen.x - 2.5, screen.y + 2, 5, 9);
-        const flicker = 0.75 + Math.sin(clock * 7 + offset) * 0.25;
-        ctx.fillStyle = `rgba(255, 196, 110, ${0.75 + flicker * 0.2})`;
-        ctx.beginPath();
-        ctx.arc(screen.x, screen.y + 1, 2.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // cobwebs in the top-left corner
-      if (low) continue;
-      const corner = camera.worldToScreen(r.x, r.y);
-      ctx.strokeStyle = 'rgba(220, 224, 226, 0.16)';
-      ctx.lineWidth = 1;
-      for (let i = 1; i <= 3; i++) {
-        ctx.beginPath();
-        ctx.arc(corner.x, corner.y, i * 7, 0, Math.PI / 2);
-        ctx.stroke();
-      }
-      ctx.restore();
+      const screen = camera.worldToScreen(r.x, r.y);
+      paintRoomDecor(ctx, room, screen.x, screen.y, clock, low);
     }
   }
 
@@ -473,71 +237,15 @@ export class SceneRenderer {
       if (anchor.x < bounds.x0 - 2 || anchor.x > bounds.x1 + 2 || anchor.y < bounds.y0 || anchor.y > bounds.y1) {
         continue;
       }
-      const cells = room.doorCells;
-      const first = camera.worldToScreen(cells[0].x, cells[0].y);
-      const w = TILE * cells.length;
-      const broke = !player.door.alive;
-      const iron = player.door.level >= 2;
-
-      ctx.save();
-      if (broke) {
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = '#2a1913';
-        ctx.fillRect(first.x, first.y + 4, w, TILE - 8);
-        ctx.strokeStyle = '#0c0807';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(first.x + 3, first.y + 6);
-        ctx.lineTo(first.x + w - 4, first.y + TILE - 8);
-        ctx.moveTo(first.x + w - 5, first.y + 7);
-        ctx.lineTo(first.x + 4, first.y + TILE - 7);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = iron ? '#4a5560' : '#5a3d24';
-        roundedRect(ctx, first.x + 1, first.y + 2, w - 2, TILE - 4, 3);
-        ctx.fill();
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.fillStyle = iron ? '#6b7885' : '#754f2f';
-        for (let i = 1; i < 3; i++) {
-          ctx.fillRect(first.x + (w / 3) * i, first.y + 3, 1.5, TILE - 6);
-        }
-        ctx.fillStyle = iron ? '#cfd8e2' : '#c9a35c';
-        ctx.beginPath();
-        ctx.arc(first.x + w - 7, first.y + TILE / 2, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (player.door.hpRatio < 0.4) {
-          // splintered planks
-          ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          ctx.moveTo(first.x + 3, first.y + 4);
-          ctx.lineTo(first.x + 9, first.y + TILE - 8);
-          ctx.moveTo(first.x + w - 4, first.y + 5);
-          ctx.lineTo(first.x + w - 10, first.y + TILE - 9);
-          ctx.moveTo(first.x + w * 0.5, first.y + 6);
-          ctx.lineTo(first.x + w * 0.42, first.y + TILE - 7);
-          ctx.stroke();
-        }
-
-        if (player.shielded) {
-          ctx.strokeStyle = `rgba(79, 157, 232, ${0.55 + Math.sin(clock * 6) * 0.2})`;
-          ctx.lineWidth = 2.4;
-          roundedRect(ctx, first.x - 2, first.y - 2, w + 4, TILE + 4, 5);
-          ctx.stroke();
-        }
-
-        if (player.door.hp < player.door.maxHp) {
-          bar(ctx, first.x + 2, first.y - 5, w - 4, 4, player.door.hpRatio, player.door.hpRatio > 0.4 ? '#7fd39b' : '#e0464b');
-        }
-        if (player.canUpgradeDoor().ok) {
-          label(ctx, '^', first.x + w / 2, first.y + 9, PALETTE.green, 11);
-        }
-      }
-      ctx.restore();
+      const first = camera.worldToScreen(room.doorCells[0].x, room.doorCells[0].y);
+      paintDoorSprite(ctx, player.door, {
+        x: first.x,
+        y: first.y,
+        cells: room.doorCells.length,
+        clock,
+        shielded: player.shielded,
+        canUpgrade: player.canUpgradeDoor().ok,
+      });
     }
   }
 
@@ -565,323 +273,9 @@ export class SceneRenderer {
   }
 
   private drawBuilding(ctx: Ctx2D, building: Building, x: number, y: number, clock: number): void {
-    const cx = x + TILE / 2;
-    const cy = y + TILE / 2;
-    const outline = (width = 1.8): void => {
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = width;
-      ctx.stroke();
-    };
-
-    ctx.save();
-    // shadow + stone plinth shared by every building
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
-    ctx.beginPath();
-    ctx.arc(cx, y + TILE - 3, TILE * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#34302a';
-    roundedRect(ctx, x + 2, y + 6, TILE - 4, TILE - 10, 4);
-    ctx.fill();
-    outline(1.6);
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    ctx.fillRect(x + 4, y + 7.5, TILE - 8, 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(x + 4, y + TILE - 7, TILE - 8, 2);
-
-    // sprites sit slightly larger than the plinth so they read at a glance
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(1.22, 1.22);
-    ctx.translate(-cx, -cy);
-    switch (building.type) {
-      case 'ballista': {
-        const recoil = building.fireFlash > 0 ? 3.4 : 0;
-        // stone base + upright post stay put; the bow tracks its target
-        ctx.fillStyle = '#8a5f38';
-        roundedRect(ctx, cx - 9, cy - 1, 18, 10, 2.5);
-        ctx.fill();
-        outline(1.4);
-        ctx.fillStyle = '#6b4a2e';
-        ctx.fillRect(cx - 2.5, cy - 12, 5, 14);
-        outline(1.2);
-
-        ctx.save();
-        ctx.translate(cx, cy - 11);
-        ctx.rotate(building.aim + Math.PI / 2);
-        ctx.translate(-recoil, 0);
-        // bow limbs + string, drawn pointing "up" in local space
-        ctx.strokeStyle = '#e8c27a';
-        ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.moveTo(-11, 2);
-        ctx.quadraticCurveTo(0, -6, 11, 2);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(232,226,210,0.85)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(-11, 2);
-        ctx.lineTo(11, 2);
-        ctx.stroke();
-        // bolt
-        ctx.fillStyle = '#e8e2d2';
-        ctx.fillRect(-1, -8, 2, 11);
-        ctx.beginPath();
-        ctx.moveTo(-3, -8);
-        ctx.lineTo(0, -12);
-        ctx.lineTo(3, -8);
-        ctx.closePath();
-        ctx.fill();
-        if (building.fireFlash > 0) {
-          ctx.globalAlpha = Math.min(1, building.fireFlash / 0.16);
-          glow(ctx, 0, -14, 12, 'rgba(255, 226, 150, 0.85)', 0.6);
-          ctx.globalAlpha = 1;
-        }
-        ctx.restore();
-        this.levelPips(ctx, building, cx, y + TILE - 6);
-        break;
-      }
-      case 'cannon': {
-        ctx.fillStyle = '#3c424e';
-        roundedRect(ctx, cx - 9, cy - 2, 18, 11, 3);
-        ctx.fill();
-        outline();
-        // barrel rotates toward its target
-        ctx.save();
-        ctx.translate(cx, cy + 2);
-        ctx.rotate(building.aim + Math.PI / 2);
-        ctx.fillStyle = '#5c6472';
-        roundedRect(ctx, -4, -13, 8, 14, 3);
-        ctx.fill();
-        outline();
-        ctx.fillStyle = '#11141a';
-        ctx.beginPath();
-        ctx.arc(0, -11.5, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        if (building.fireFlash > 0) {
-          ctx.globalAlpha = Math.min(1, building.fireFlash / 0.16);
-          glow(ctx, 0, -15, 15, 'rgba(255, 190, 110, 0.9)', 0.7);
-          ctx.globalAlpha = 1;
-        }
-        ctx.restore();
-        ctx.fillStyle = '#171a20';
-        ctx.beginPath();
-        ctx.arc(cx - 6, cy + 9, 3, 0, Math.PI * 2);
-        ctx.arc(cx + 6, cy + 9, 3, 0, Math.PI * 2);
-        ctx.fill();
-        this.levelPips(ctx, building, cx, y + TILE - 6);
-        break;
-      }
-      case 'moon': {
-        const pulse = 0.75 + Math.sin(clock * 2.4) * 0.2;
-        glow(ctx, cx, cy - 2, TILE * 0.95, 'rgba(89, 184, 255, 0.55)', 0.55 * pulse);
-        ctx.fillStyle = '#22384d';
-        ctx.beginPath();
-        ctx.arc(cx, cy - 2, 11, 0, Math.PI * 2);
-        ctx.fill();
-        outline(1.6);
-        ctx.fillStyle = '#9fdcff';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 12);
-        ctx.lineTo(cx + 6.5, cy - 2);
-        ctx.lineTo(cx, cy + 7);
-        ctx.lineTo(cx - 6.5, cy - 2);
-        ctx.closePath();
-        ctx.fill();
-        outline(1.4);
-        this.levelPips(ctx, building, cx, y + TILE - 6);
-        break;
-      }
-      case 'repairBench': {
-        ctx.fillStyle = '#3c3a36';
-        roundedRect(ctx, cx - 10, cy, 20, 8, 2);
-        ctx.fill();
-        outline(1.4);
-        ctx.fillStyle = '#5c5346';
-        ctx.fillRect(cx - 10, cy - 2, 20, 3);
-        outline(1.2);
-        // hammer, swung by an invisible hand
-        const swing = Math.sin(clock * 3.2 + building.seed * 6.28) * 0.5;
-        ctx.save();
-        ctx.translate(cx - 5, cy + 3);
-        ctx.rotate(-0.5 + swing);
-        ctx.strokeStyle = '#b98b3c';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -13);
-        ctx.stroke();
-        ctx.fillStyle = '#9aa3ad';
-        roundedRect(ctx, -4.5, -18, 9, 5, 1.5);
-        ctx.fill();
-        outline(1.2);
-        ctx.restore();
-        this.levelPips(ctx, building, cx, y + TILE - 6);
-        break;
-      }
-      case 'radar': {
-        ctx.strokeStyle = '#9fd2f0';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(cx, cy + 3, 11, Math.PI, Math.PI * 2);
-        ctx.stroke();
-        const sweep = clock * 1.8 + building.seed * Math.PI;
-        ctx.strokeStyle = 'rgba(216, 240, 255, 0.45)';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + 3);
-        ctx.lineTo(cx + Math.cos(sweep) * 12, cy + 3 + Math.sin(sweep) * 12);
-        ctx.stroke();
-        ctx.strokeStyle = '#d8f0ff';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + 3);
-        ctx.lineTo(cx + Math.cos(sweep) * 12, cy + 3 + Math.sin(sweep) * 12);
-        ctx.stroke();
-        ctx.fillStyle = '#465a6b';
-        roundedRect(ctx, cx - 2.5, cy + 2, 5, 10, 1.5);
-        ctx.fill();
-        outline(1.2);
-        glow(ctx, cx, cy + 2, 16, 'rgba(120, 200, 255, 0.45)', 0.5);
-        break;
-      }
-      case 'scripture': {
-        ctx.fillStyle = '#6d5a3a';
-        roundedRect(ctx, cx - 9, cy - 9, 18, 16, 2);
-        ctx.fill();
-        outline();
-        ctx.fillStyle = '#efe4cd';
-        ctx.fillRect(cx - 6, cy - 5, 12, 1.6);
-        ctx.fillRect(cx - 6, cy - 1.5, 12, 1.6);
-        ctx.fillRect(cx - 6, cy + 2, 9, 1.6);
-        ctx.strokeStyle = '#c9a35c';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 11);
-        ctx.lineTo(cx, cy - 9);
-        ctx.stroke();
-        const flutter = (clock * 0.6 + building.seed) % 1;
-        ctx.globalAlpha = 1 - flutter;
-        ctx.fillStyle = '#efe4cd';
-        ctx.fillRect(cx - 3 + Math.sin(flutter * 8) * 4, cy - 14 - flutter * 10, 6, 4);
-        ctx.globalAlpha = 1;
-        break;
-      }
-      case 'devilsBook': {
-        ctx.fillStyle = '#241018';
-        roundedRect(ctx, cx - 9, cy - 8, 18, 15, 2);
-        ctx.fill();
-        outline();
-        ctx.fillStyle = '#e0464b';
-        ctx.beginPath();
-        ctx.arc(cx, cy - 1, 3.2 + Math.sin(clock * 4 + building.seed * 6.28) * 0.9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#120508';
-        ctx.beginPath();
-        ctx.arc(cx, cy - 1, 1.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#8d2027';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx - 9, cy + 2);
-        ctx.lineTo(cx + 9, cy + 2);
-        ctx.stroke();
-        break;
-      }
-      case 'mimic': {
-        ctx.fillStyle = '#5a3d24';
-        roundedRect(ctx, cx - 9, cy - 6, 18, 13, 2);
-        ctx.fill();
-        outline();
-        const open = Math.max(0, Math.sin(clock * 1.4 + building.seed * 6.28)) * 3.5;
-        ctx.fillStyle = '#2a1a10';
-        roundedRect(ctx, cx - 9, cy - 8 - open, 18, 5, 2);
-        ctx.fill();
-        outline(1.2);
-        for (let i = 0; i < 4; i++) {
-          ctx.fillStyle = '#e8e2d2';
-          ctx.beginPath();
-          ctx.moveTo(cx - 7 + i * 4, cy - 2);
-          ctx.lineTo(cx - 5.5 + i * 4, cy + 2);
-          ctx.lineTo(cx - 4 + i * 4, cy - 2);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.fillStyle = '#c9a35c';
-        ctx.fillRect(cx - 2, cy + 1, 4, 3);
-        break;
-      }
-      case 'aegis': {
-        ctx.fillStyle = '#2f5a80';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 11);
-        ctx.lineTo(cx + 9, cy - 5);
-        ctx.lineTo(cx + 9, cy + 3);
-        ctx.lineTo(cx, cy + 11);
-        ctx.lineTo(cx - 9, cy + 3);
-        ctx.lineTo(cx - 9, cy - 5);
-        ctx.closePath();
-        ctx.fill();
-        outline();
-        ctx.strokeStyle = '#9fd2f0';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 6);
-        ctx.lineTo(cx, cy + 6);
-        ctx.stroke();
-        ctx.globalAlpha = 0.5 + Math.sin(clock * 3 + building.seed * 6.28) * 0.35;
-        glow(ctx, cx, cy, 17, 'rgba(120, 200, 255, 0.5)', 0.5);
-        ctx.globalAlpha = 1;
-        break;
-      }
-      case 'spiderNet': {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(Math.sin(clock * 1.1 + building.seed * 6.28) * 0.22);
-        ctx.translate(-cx, -cy);
-        ctx.strokeStyle = 'rgba(226, 226, 236, 0.8)';
-        ctx.lineWidth = 1.1;
-        for (let i = 0; i < 3; i++) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, 4 + i * 3.6, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const angle = (i / 6) * Math.PI * 2;
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(cx + Math.cos(angle) * 11.5, cy + Math.sin(angle) * 11.5);
-        }
-        ctx.stroke();
-        ctx.restore();
-        break;
-      }
-      default:
-        break;
-    }
-    ctx.restore();
-
-    if (building.flash > 0) {
-      ctx.globalAlpha = Math.min(0.45, building.flash);
-      ctx.fillStyle = '#ffffff';
-      roundedRect(ctx, x + 2, y + 4, TILE - 4, TILE - 6, 4);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-    ctx.restore();
+    paintBuildingSprite(ctx, building, x, y, clock);
   }
 
-  private levelPips(ctx: Ctx2D, building: Building, cx: number, y: number): void {
-    if (!building.isTurret) return;
-    for (let i = 0; i < building.level; i++) {
-      ctx.fillStyle = '#6fe08b';
-      ctx.fillRect(cx - 5 + i * 4, y, 2.6, 2.6);
-    }
-  }
-
-  // ----------------------------------------------------------------- actors
-
-  /** Maps simulation state onto the character animation state. */
   private playerState(player: Player, match: Match): ActorState {
     if (!player.alive) return 'eliminated';
     if (match.state === 'victory' && !player.isBot) return 'victory';

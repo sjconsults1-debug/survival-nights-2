@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Boots the real entry point (`src/main.ts`) against the real `index.html` with
- * a fake 2D context and a fake requestAnimationFrame. This is the closest thing
- * to running the game in a browser that this sandbox allows: it proves the loop,
- * input, camera, HUD and panel wiring all run together without throwing.
+ * Boots the real entry point (`src/main.ts`) against the real `index.html`.
+ *
+ * Phaser is not booted under Vitest (jsdom has no WebGL/2D context), so the
+ * scene's per-frame callback is driven directly through the debug handle:
+ * `window.survivalNight.tick(dt)`. That exercises the real fixed-step loop,
+ * input routing, HUD sync and panel wiring.
  */
 
 import { readFileSync } from 'node:fs';
@@ -59,12 +61,11 @@ function makeCtx(): FakeCtx {
 const context = makeCtx();
 let rafCallbacks: FrameRequestCallback[] = [];
 
+/** Advances the same code path the Phaser scene calls each frame. */
 function stepFrames(count: number, msPerFrame = 50): void {
-  for (let i = 0; i < count; i++) {
-    const pending = rafCallbacks;
-    rafCallbacks = [];
-    for (const callback of pending) callback(performance.now() + i * msPerFrame);
-  }
+  const handle = window.survivalNight;
+  if (!handle) throw new Error('the game did not boot');
+  for (let i = 0; i < count; i++) handle.tick(msPerFrame / 1000);
 }
 
 beforeEach(async () => {
@@ -99,11 +100,12 @@ afterEach(() => {
 });
 
 describe('game boot', () => {
-  it('renders the mansion behind the lobby and hides the loading screen', () => {
-    expect(context.calls.length).toBeGreaterThan(50);
+  it('mounts the game container behind the lobby and hides the loading screen', () => {
+    expect(document.getElementById('game')).not.toBeNull();
     expect(document.getElementById('loading')?.classList.contains('hidden')).toBe(true);
     expect(document.getElementById('screen-title')?.classList.contains('hidden')).toBe(false);
     expect(document.getElementById('top-bar')?.classList.contains('hidden')).toBe(true);
+    expect(window.survivalNight?.match.state).toBe('playing');
   });
 
   it('starts a match from the lobby and runs the fixed-step loop', () => {
@@ -131,11 +133,13 @@ describe('game boot', () => {
     vi.advanceTimersByTime(3_000);
     vi.useRealTimers();
 
+    const handle = window.survivalNight!;
+    const startX = handle.match.human.x;
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     stepFrames(20);
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
     stepFrames(5);
-    expect(context.calls.length).toBeGreaterThan(100);
+    expect(handle.match.human.x).toBeGreaterThan(startX);
   });
 
   it('opens the build panel when a tile in the room is tapped', () => {
@@ -145,14 +149,10 @@ describe('game boot', () => {
     vi.useRealTimers();
     stepFrames(20);
 
-    const canvas = document.getElementById('game') as HTMLCanvasElement;
     const handle = window.survivalNight;
     expect(handle).toBeDefined();
     const human = handle!.match.human;
-    const screen = handle!.camera.worldToScreen(human.x, human.y);
-    canvas.dispatchEvent(
-      new MouseEvent('pointerdown', { clientX: Math.round(screen.x), clientY: Math.round(screen.y), bubbles: true }),
-    );
+    handle!.handleTileClick(Math.floor(human.x), Math.floor(human.y));
     const panel = document.getElementById('panel-build');
     if (panel) {
       expect(panel.classList.contains('hidden')).toBe(false);

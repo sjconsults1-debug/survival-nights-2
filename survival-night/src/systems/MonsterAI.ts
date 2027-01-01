@@ -12,6 +12,8 @@ import type { Cell } from '../game/World';
 import { castCurse, strikeDoor, strikePlayer } from './CombatSystem';
 
 const ATTACK_REACH = 1.35;
+/** Seconds of zero progress before the hunter re-forms at the portal. */
+const STUCK_LIMIT = 4.5;
 
 export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = Math.random): void {
   const monster = ctx.monster;
@@ -25,6 +27,7 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
   monster.hitFlash = Math.max(0, monster.hitFlash - dt);
   monster.levelFlash = Math.max(0, monster.levelFlash - dt);
   monster.pathCooldown = Math.max(0, monster.pathCooldown - dt);
+  monster.targetTimer += dt;
   monster.castCooldown = Math.max(0, monster.castCooldown - dt);
 
   // Safety net: a hunter whose HP has been drained is dead even if the final
@@ -57,15 +60,7 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
     return;
   }
 
-  const target = monster.targetIndex !== null ? ctx.players[monster.targetIndex] : null;
-  if (!target || !target.alive) {
-    if (monster.state !== 'escaping') {
-      pickTarget(ctx, monster, rng);
-    }
-  }
-
-  const current = target && target.alive ? target : null;
-
+  // Escaping ignores victims entirely: head for the portal and level up.
   if (monster.state === 'escaping') {
     const portal: Cell = { x: MONSTER.portal.x, y: MONSTER.portal.y };
     if (distanceToCell(monster, portal) < 0.6) {
@@ -73,21 +68,48 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
       return;
     }
     if (monster.path.length === 0 && monster.pathCooldown === 0) planRoute(ctx, monster, portal);
-    walk(ctx, monster, dt, current);
+    walk(ctx, monster, dt, null);
     return;
   }
 
-  if (!current) {
-    // Nobody left to hunt.
-    monster.state = 'waiting';
-    return;
+  const picked = monster.targetIndex !== null ? ctx.players[monster.targetIndex] : null;
+  let victim: Player | null = picked && picked.alive ? picked : null;
+  if (!victim) {
+    // The victim died or left: re-pick immediately instead of falling through
+    // into `waiting` with a fresh target already chosen.
+    pickTarget(ctx, monster, rng);
+    const next = monster.targetIndex !== null ? ctx.players[monster.targetIndex] : null;
+    victim = next && next.alive ? next : null;
+    if (!victim) {
+      monster.state = 'waiting';
+      monster.spawnTimer = 0;
+      monster.targetIndex = null;
+      return;
+    }
+  }
+  const current: Player = victim;
+
+  // Prowl elsewhere when a victim's defences hold: keeps the pressure spread
+  // across the mansion and guarantees the night keeps escalating.
+  const prowling =
+    monster.state === 'attackingDoor' &&
+    Boolean(current) &&
+    current!.door.alive &&
+    current!.door.hpRatio > MONSTER.finishThreshold;
+  if (prowling && monster.targetTimer >= MONSTER.targetRotate && !monster.casting) {
+    pickTarget(ctx, monster, rng);
+    monster.targetTimer = 0;
+    monster.stuckTimer = 0;
+    ctx.notify('The Dream Hunter prowls for another door.', 'info');
   }
 
   const speedMultiplier = slowFrom(ctx, monster, current);
 
   switch (monster.state) {
     case 'hunting': {
-      const insideRoom = ctx.world.roomOf(Math.floor(monster.x), Math.floor(monster.y))?.id === current.roomId;
+      const cellNow = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
+      const here = ctx.world.roomOf(cellNow.x, cellNow.y) ?? ctx.world.roomByDoorCell(cellNow.x, cellNow.y);
+      const insideRoom = here?.id === current.roomId && !current.door.alive;
       if (insideRoom) {
         monster.state = 'breaching';
         monster.path = [];
@@ -147,7 +169,11 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
         monster.attackTimer = attackInterval(current, monster);
         strikeDoor(ctx, current, rng);
       }
-      if (monster.hpRatio < MONSTER.fleeThreshold || monster.patrolTimer >= MONSTER.patrolSeconds) {
+      // It gives up on a door after a while — unless that door is nearly down,
+      // in which case it presses the attack instead of losing all its work.
+      const nearlyOpen = current.door.hpRatio <= MONSTER.finishThreshold;
+      const overstayed = monster.patrolTimer >= MONSTER.patrolSeconds * (nearlyOpen ? 2 : 1);
+      if (monster.hpRatio < MONSTER.fleeThreshold || overstayed) {
         escape(ctx);
       }
       break;
@@ -192,14 +218,87 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
       break;
   }
 
+  escapeClosingDoorway(ctx, monster);
+
   // Flee when badly hurt, wherever it is.
   if (shouldFlee(monster)) escape(ctx);
+
+  updateStuckWatchdog(ctx, monster, dt);
+}
+
+/**
+ * Anti-stuck watchdog (spec §13: "no stuck monsters").
+ *
+ * Pathing can legitimately fail — a repaired door can seal the hunter into a
+ * room, and a survivor can stand on a tile the A* cannot reach. If the hunter
+ * neither moves nor attacks for a few seconds it dissolves back into the dream
+ * and reforms at the portal (its own spawn point, never inside a wall) and
+ * picks a fresh target.
+ */
+/** True when this doorway is shut (an intact door blocks the hunter). */
+function doorClosedAt(ctx: MatchContext, cell: Cell): boolean {
+  const room = ctx.world.roomByDoorCell(cell.x, cell.y);
+  if (!room) return false;
+  const owner = ctx.players.find((player) => player.roomId === room.id);
+  return Boolean(owner?.door.alive);
+}
+
+/**
+ * A repair can shut a door on a hunter that was standing in the doorway. It
+ * backs out to the corridor side (a legal floor tile) instead of being stuck
+ * inside solid geometry.
+ */
+function escapeClosingDoorway(ctx: MatchContext, monster: DreamHunter): void {
+  const cell = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
+  if (!ctx.world.isDoorCell(cell.x, cell.y) || !doorClosedAt(ctx, cell)) return;
+  const room = ctx.world.roomByDoorCell(cell.x, cell.y);
+  if (!room) return;
+  const anchor = room.doorAnchor;
+  monster.x = anchor.x + 0.5;
+  monster.y = anchor.y + 0.5;
+  monster.path = [];
+  monster.pathCooldown = 0;
+}
+
+function updateStuckWatchdog(ctx: MatchContext, monster: DreamHunter, dt: number): void {
+  const moved = Math.hypot(monster.x - monster.lastX, monster.y - monster.lastY);
+  monster.lastX = monster.x;
+  monster.lastY = monster.y;
+  const active =
+    monster.state === 'hunting' || monster.state === 'breaching' || monster.state === 'attackingDoor';
+  if (!active || moved > 0.02 || monster.casting) {
+    monster.stuckTimer = 0;
+    return;
+  }
+  // Attacking a door is progress even without movement, so only count time
+  // where the hunter is also failing to land blows.
+  if (monster.state === 'attackingDoor' && monster.attackTimer > 0 && monster.attackTimer < attackInterval(ctx.players[monster.targetIndex ?? 0] ?? ctx.players[0], monster)) {
+    monster.stuckTimer = 0;
+    return;
+  }
+  monster.stuckTimer += dt;
+  if (monster.stuckTimer < STUCK_LIMIT) return;
+
+  monster.stuckTimer = 0;
+  monster.x = MONSTER.portal.x + 0.5;
+  monster.y = MONSTER.portal.y + 0.5;
+  monster.path = [];
+  monster.pathCooldown = 0;
+  monster.state = 'hunting';
+  monster.pathCooldown = 0;
+  pickTarget(ctx, monster, () => 0.5);
+  ctx.effects.burst('cast', monster.x, monster.y, 1.4, 0.8);
+  ctx.notify('The Dream Hunter dissolves and reforms at the portal.', 'info');
 }
 
 function shouldFlee(monster: DreamHunter): boolean {
   if (!monster.alive) return false;
   if (monster.state === 'escaping' || monster.state === 'waiting') return false;
-  return monster.hpRatio < MONSTER.fleeThreshold;
+  // Once it is inside the room it commits to the kill instead of bolting the
+  // moment a turret lands a hit — this is what makes a breach lethal.
+  const inside = monster.state === 'breaching' || monster.state === 'attackingPlayer';
+  const threshold = MONSTER.fleeThreshold * (inside ? 0.45 : 1);
+  return monster.hpRatio < threshold;
 }
 
 function attackInterval(player: Player, monster: DreamHunter): number {
@@ -256,6 +355,13 @@ function walk(
 ): void {
   if (monster.path.length === 0) return;
   const next = monster.path[0];
+  if (ctx.world.isDoorCell(next.x, next.y) && doorClosedAt(ctx, next)) {
+    // The survivor repaired the door while the hunter was inside: drop the
+    // route and let the hunting/breaching logic pick a new one.
+    monster.path = [];
+    monster.pathCooldown = 0;
+    return;
+  }
   const tx = next.x + 0.5;
   const ty = next.y + 0.5;
   let dx = tx - monster.x;
@@ -279,28 +385,44 @@ function walk(
 }
 
 export function pickTarget(ctx: MatchContext, monster: DreamHunter, rng: () => number = Math.random): void {
-  const alive = ctx.players.filter((p) => p.alive);
+  const everyone = ctx.players.filter((p) => p.alive);
+  // Give the human a grace period before the hunter comes for them personally.
+  const graceOver = ctx.time >= MONSTER.humanGrace;
+  const alive = graceOver ? everyone : everyone.filter((p) => p.isBot).length > 0 ? everyone.filter((p) => p.isBot) : everyone;
   if (alive.length === 0) {
     monster.state = 'waiting';
     monster.targetIndex = null;
     return;
   }
-  // The human survivor is a little more interesting to hunt, but never only them.
-  const human = alive.find((p) => !p.isBot);
-  const roll = rng();
+
+  // Spread the hunt: prefer whoever the hunter has ignored the longest, so no
+  // survivor (including the human) can sit out an entire night untouched.
+  const ignoredFor = (player: Player): number => {
+    const last = monster.huntLog.lastIndexOf(player.index);
+    return last === -1 ? Number.POSITIVE_INFINITY : monster.huntLog.length - last;
+  };
   let chosen: Player;
-  if (human && alive.length > 1 && roll < 0.35) {
-    chosen = human;
+  if (rng() < MONSTER.wanderChance) {
+    chosen = alive[Math.floor(rng() * alive.length) % alive.length];
   } else {
-    const pool = alive.length > 1 && human ? alive.filter((p) => p !== human) : alive;
-    chosen = pool[Math.floor(rng() * pool.length) % pool.length];
+    chosen = alive.reduce((best, player) => {
+      const diff = ignoredFor(player) - ignoredFor(best);
+      if (diff > 0) return player;
+      // tie-break towards the human survivor: this is their story
+      if (diff === 0 && !player.isBot && best.isBot) return player;
+      return best;
+    }, alive[0]);
   }
+
   monster.targetIndex = chosen.index;
+  monster.targetTimer = 0;
   monster.state = 'hunting';
   monster.path = [];
   monster.pathCooldown = 0;
   monster.patrolTimer = 0;
   monster.attackTimer = 0;
+  monster.huntLog.push(chosen.index);
+  if (monster.huntLog.length > 12) monster.huntLog.shift();
 }
 
 export function escape(ctx: MatchContext): void {
@@ -309,12 +431,14 @@ export function escape(ctx: MatchContext): void {
   monster.state = 'escaping';
   monster.path = [];
   monster.pathCooldown = 0;
-  monster.heal(monster.maxHp * MONSTER.escapeHealFraction);
-  ctx.notify('The Dream Hunter escaped.', 'info');
+  // No instant heal: it has to survive the run back to the portal, which is
+  // what makes a wounded hunter worth chasing.
+  ctx.notify('The Dream Hunter escaped towards the portal.', 'info');
 }
 
 function finishEscape(ctx: MatchContext): void {
   const monster = ctx.monster;
+  monster.heal(monster.maxHp * MONSTER.escapeHealFraction);
   monster.levelUp();
   monster.state = 'waiting';
   monster.spawnTimer = MATCH.respawnDelay;

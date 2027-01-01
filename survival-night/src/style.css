@@ -72,6 +72,13 @@ body {
   cursor: crosshair;
 }
 
+#game canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+
 .hidden {
   display: none !important;
 }
@@ -331,6 +338,37 @@ body {
 }
 
 /* ------------------------------------------------------------------ mission */
+#dawn {
+  position: absolute;
+  inset: 112px 10px auto auto;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 140, 200, 0.35);
+  background: rgba(8, 12, 22, 0.85);
+  color: #cfe0ff;
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  z-index: 5;
+  pointer-events: none;
+}
+
+#dawn small {
+  font-family: var(--sans);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+#dawn.urgent {
+  border-color: rgba(224, 70, 75, 0.6);
+  color: #ffb1b4;
+}
+
 #mission {
   position: absolute;
   inset: 112px 10px auto 10px;
@@ -1185,4 +1223,27 @@ body {
 body.touch #actions {
   bottom: 28px;
   right: 14px;
+}
+
+
+/* -------------------------------------------------------- renderer failure */
+.boot-error {
+  position: absolute;
+  inset: auto 16px 16px 16px;
+  z-index: 20;
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(224, 70, 75, 0.6);
+  background: rgba(20, 6, 8, 0.94);
+  color: #f0d6d8;
+  font-family: var(--sans);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.boot-error strong {
+  color: #ff8f92;
+  font-size: 12px;
 }

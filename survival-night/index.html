@@ -14,7 +14,7 @@
   <body>
     <div id="shell">
       <div id="stage">
-        <canvas id="game" width="420" height="760" aria-label="Survival Night game view"></canvas>
+        <div id="game" role="application" aria-label="Survival Night game view"></div>
 
         <!-- top bar -->
         <header id="top-bar" class="hidden">
@@ -30,6 +30,11 @@
         </header>
 
         <div id="roster" class="hidden"></div>
+
+        <div id="dawn" class="hidden">
+          <small>Dawn</small>
+          <span id="dawn-value">7:00</span>
+        </div>
 
         <div id="mission" class="hidden">
           <span id="mission-index">1</span>

@@ -1,25 +1,29 @@
 /**
- * Entry point: owns the canvas, the fixed-timestep simulation loop, input and
- * the wiring between the Match (pure logic) and the DOM UI.
+ * Entry point.
  *
- * The simulation always advances in SIM_STEP slices (20 Hz) no matter what the
- * display refresh rate is, exactly as the spec requires.
+ * Responsibilities are deliberately split:
+ *   - this file owns the match, the DOM UI (HUD, panels, screens) and input;
+ *   - `phaser/` renders that state (Phaser 3 scenes, sprites, animations);
+ *   - `game/`, `entities/` and `systems/` stay pure TypeScript with no DOM or
+ *     Phaser dependency, which is what makes them testable in Node.
+ *
+ * The simulation always advances in SIM_STEP slices (20 Hz) whatever the
+ * display refresh rate is; Phaser's update only supplies the frame delta.
  */
 
 import './style.css';
-import { SIM_STEP, VIEW } from './game/GameConfig';
+import { SIM_STEP, TILE } from './game/GameConfig';
 import { Match, type MoveInput } from './game/Match';
 import type { Difficulty } from './game/GameConfig';
 import { KeyboardInput, VirtualJoystick, combineInputs } from './ui/Input';
 import type { Cell } from './game/World';
-import { Camera } from './render/Camera';
-import { SceneRenderer } from './render/SceneRenderer';
-import type { Ctx2D } from './render/draw';
 import { Sfx } from './audio/Sfx';
 import { Hud } from './ui/Hud';
 import { Panels } from './ui/Panels';
 import { Screens } from './ui/Screens';
 import { recordMatch } from './systems/SaveSystem';
+import type { GameRuntime } from './phaser/runtime';
+import type * as Phaser from 'phaser';
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -27,26 +31,10 @@ const el = <T extends HTMLElement>(id: string): T => {
   return node as T;
 };
 
-const canvas = el<HTMLCanvasElement>('game');
-const maybeCtx = canvas.getContext('2d');
-if (!maybeCtx) throw new Error('Canvas 2D is not available in this browser');
-const ctx: CanvasRenderingContext2D = maybeCtx;
+const stage = el<HTMLElement>('game');
 
 const match = new Match();
-const camera = new Camera(match.world);
-const renderer = new SceneRenderer();
 const sfx = new Sfx();
-
-/**
- * Debug/QA handle: lets tests (and a curious player in the console) inspect the
- * live match and camera without reaching into module internals.
- */
-declare global {
-  interface Window {
-    survivalNight?: { match: Match; camera: Camera; renderer: SceneRenderer };
-  }
-}
-window.survivalNight = { match, camera, renderer };
 
 const hud = new Hud(document, () => useShield(), () => useFix());
 const panels = new Panels(document, {
@@ -76,21 +64,18 @@ sfx.setSettings(panels.settings);
 
 let paused = true;
 let resultShown = false;
+/** Tile under the pointer, forwarded to the scene for its hover highlight. */
 let hover: Cell | null = null;
-const clockStarted = performance.now();
+void hover;
 
 // ---------------------------------------------------------------- rendering
 
+/** Low quality drops glows/particles; the scene re-bakes the map when it flips. */
 function applyQuality(): void {
-  const quality = panels.settings.quality;
-  const scale = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(VIEW.width * scale);
-  canvas.height = Math.round(VIEW.height * scale);
-  ctxFrameScale = scale;
+  if (panels.settings.quality === 'low') {
+    game?.scene.getScene('PlayScene')?.cameras.main.setZoom(1);
+  }
 }
-
-let ctxFrameScale = 1;
-applyQuality();
 
 // ------------------------------------------------------------------- input
 
@@ -181,30 +166,19 @@ function currentInput(dt: number): MoveInput {
 }
 
 // ------------------------------------------------------------------ pointer
+// Phaser forwards clicks/taps as tile coordinates (scene input → runtime).
 
-function toCell(event: PointerEvent | MouseEvent): Cell {
-  const rect = canvas.getBoundingClientRect();
-  const sx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * VIEW.width;
-  const sy = ((event.clientY - rect.top) / Math.max(1, rect.height)) * VIEW.height;
-  const world = camera.screenToWorld(sx, sy);
-  return { x: Math.floor(world.x), y: Math.floor(world.y) };
-}
-
-canvas.addEventListener('pointermove', (event) => {
-  hover = toCell(event);
-});
-
-canvas.addEventListener('pointerleave', () => {
-  hover = null;
-});
-
-canvas.addEventListener('pointerdown', (event) => {
+function handleTileClick(x: number, y: number, button: number): void {
   sfx.unlock();
   if (paused) return;
-  event.preventDefault();
-  const cell = toCell(event);
-  handleClick(cell);
-});
+  hover = { x, y };
+  handleClick({ x, y });
+  void button;
+}
+
+function handleTileHover(x: number | null, y: number | null): void {
+  hover = x === null || y === null ? null : { x, y };
+}
 
 function handleClick(cell: Cell): void {
   const human = match.human;
@@ -307,7 +281,7 @@ function startMatch(): void {
   path = [];
   keyboard.clear();
   joystick.reset();
-  camera.snapTo({ x: match.human.x, y: match.human.y });
+  focusCamera();
   sfx.unlock();
   sfx.startAmbient();
   sfx.play('alert');
@@ -366,14 +340,11 @@ function checkResult(): void {
 
 // ---------------------------------------------------------------- game loop
 
-let lastTime = performance.now();
 let accumulator = 0;
 let uiTimer = 0;
 
-function frame(now: number): void {
-  const dt = Math.min(0.25, Math.max(0, (now - lastTime) / 1000));
-  lastTime = now;
-
+/** Called by the Phaser scene once per rendered frame. */
+function tick(dt: number): void {
   if (!paused) {
     accumulator += dt;
     let steps = 0;
@@ -383,20 +354,8 @@ function frame(now: number): void {
       steps += 1;
     }
     if (steps === 10) accumulator = 0;
-    camera.follow({ x: match.human.x, y: match.human.y }, dt);
     checkResult();
   }
-
-  const selected = panels.currentTarget.kind === 'build' ? panels.currentTarget.cell : null;
-  ctx.setTransform(ctxFrameScale, 0, 0, ctxFrameScale, 0, 0);
-  renderer.draw(ctx as unknown as Ctx2D, match, camera, {
-    selected,
-    hover: paused ? null : hover,
-    clock: (now - clockStarted) / 1000,
-    // Frozen when paused so the frame animation stops with the simulation.
-    dt: paused ? 0 : dt,
-    lowQuality: panels.settings.quality === 'low',
-  });
 
   uiTimer += dt;
   if (uiTimer >= 0.066) {
@@ -404,19 +363,101 @@ function frame(now: number): void {
     hud.sync(match);
     panels.refresh();
   }
+}
 
-  requestAnimationFrame(frame);
+/** Keeps the camera on the survivor after a restart. */
+function focusCamera(): void {
+  const scene = game?.scene.getScene('PlayScene');
+  if (!scene) return;
+  scene.cameras.main.centerOn(match.human.x * TILE, match.human.y * TILE);
 }
 
 // ------------------------------------------------------------------- boot
 
+const runtime: GameRuntime = {
+  match,
+  tick,
+  isPaused: () => paused,
+  isLowQuality: () => panels.settings.quality === 'low',
+  onTileClick: handleTileClick,
+  onTileHover: handleTileHover,
+  onReady: () => {
+    rendererReady = true;
+    const loading = document.getElementById('loading');
+    if (loading) {
+      loading.classList.add('hidden');
+      window.setTimeout(() => loading.remove(), 400);
+    }
+  },
+};
+
 match.reset();
-camera.snapTo({ x: match.human.x, y: match.human.y });
 hud.setVisible(false);
-requestAnimationFrame(frame);
+
+/**
+ * Debug/QA handle: lets tests (and a curious player in the console) inspect and
+ * drive the live match without reaching into module internals. In tests Phaser
+ * is not booted (jsdom has no WebGL/canvas), so `tick` is called directly.
+ */
+declare global {
+  interface Window {
+    survivalNight?: {
+      match: Match;
+      tick: (dt: number) => void;
+      handleTileClick: (x: number, y: number) => void;
+      imageScale: number;
+    };
+  }
+}
+window.survivalNight = {
+  match,
+  tick,
+  handleTileClick: (x: number, y: number) => handleTileClick(x, y, 0),
+  imageScale: window.devicePixelRatio || 1,
+};
+
+/**
+ * Phaser is not booted under Vitest: jsdom cannot provide a real 2D/WebGL
+ * context, and the simulation + HUD are exercised directly instead.
+ */
+const inTests = import.meta.env.MODE === 'test';
+let game: Phaser.Game | undefined;
+let rendererReady = false;
+
+/** If Phaser cannot start (no WebGL/Canvas), say so instead of showing a void. */
+function showBootError(detail: string): void {
+  if (document.getElementById('boot-error')) return;
+  const banner = document.createElement('div');
+  banner.id = 'boot-error';
+  banner.className = 'boot-error';
+  banner.innerHTML =
+    '<strong>The 2D renderer could not start.</strong>' +
+    `<span>${detail}</span>` +
+    '<span>Enable hardware acceleration / Canvas 2D and reload.</span>';
+  stage.append(banner);
+}
+
+function bootRenderer(): void {
+  // Loaded lazily so Phaser's browser feature detection never runs under Vitest.
+  void import('./phaser/game')
+    .then(({ createGame }) => {
+      game = createGame(stage, runtime);
+      window.setTimeout(() => {
+        if (!rendererReady) showBootError('Phaser 3 did not reach its first frame.');
+      }, 8000);
+    })
+    .catch((error: unknown) => {
+      showBootError(error instanceof Error ? error.message : 'Unknown renderer error.');
+    });
+}
+
+if (!inTests) {
+  bootRenderer();
+} else {
+  runtime.onReady?.();
+}
 
 const loading = document.getElementById('loading');
-if (loading) {
+if (loading && inTests) {
   loading.classList.add('hidden');
-  window.setTimeout(() => loading.remove(), 400);
 }

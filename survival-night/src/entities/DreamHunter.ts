@@ -34,6 +34,14 @@ export class DreamHunter {
   castCooldown = 0;
   /** Set when it levels up so the renderer can play the level-up animation. */
   levelFlash = 0;
+  /** Recently hunted player indices, most recent last (used to spread the hunt). */
+  huntLog: number[] = [];
+  /** Seconds spent on the current victim before it rotates. */
+  targetTimer = 0;
+  /** Seconds without making progress; the anti-stuck watchdog uses this. */
+  stuckTimer = 0;
+  lastX = 0;
+  lastY = 0;
   hitFlash = 0;
   pathCooldown = 0;
 
@@ -105,5 +113,8 @@ export class DreamHunter {
     this.castCooldown = 0;
     this.levelFlash = 0;
     this.pathCooldown = 0;
+    this.stuckTimer = 0;
+    this.lastX = this.x;
+    this.lastY = this.y;
   }
 }
