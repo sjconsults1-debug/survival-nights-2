@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070c" />
+    <title>Night Fortress — 3D survival defense</title>
+    <meta
+      name="description"
+      content="Night Fortress: a third-person 3D survival base-building tower defense. Claim rooms, hold the house, survive the night."
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Night Fortress — 3D game view"></canvas>
+
+    <div id="loading" class="overlay">
+      <div class="panel loader">
+        <p class="eyebrow">Night Fortress</p>
+        <h1 class="wordmark">NIGHT <span>FORTRESS</span></h1>
+        <p id="loading-status" class="loading-status">Raising the walls…</p>
+        <div class="bar"><i id="loading-bar"></i></div>
+      </div>
+    </div>
+
+    <div id="title-screen" class="overlay hidden">
+      <div class="panel title-panel">
+        <p class="eyebrow">Phase 1 · playable slice</p>
+        <h1 class="wordmark">NIGHT <span>FORTRESS</span></h1>
+        <p class="tagline">Four rooms. One night. Hold what is yours.</p>
+        <button id="btn-start" class="big-btn" type="button">Enter the fortress</button>
+        <div class="controls-grid">
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
+          <div><kbd>Shift</kbd><span>Run</span></div>
+          <div><kbd>Space</kbd><span>Jump</span></div>
+          <div><kbd>Mouse</kbd><span>Look</span></div>
+          <div><kbd>E</kbd><span>Claim room</span></div>
+          <div><kbd>Esc</kbd><span>Pause</span></div>
+          <div><kbd>M</kbd><span>Mute</span></div>
+          <div><kbd>Wheel</kbd><span>Zoom</span></div>
+        </div>
+        <p class="footnote">
+          Walk into a room, head for the bed and press <kbd>E</kbd> to claim it. Original code, procedural
+          art and synthesised audio — nothing downloaded at runtime.
+        </p>
+      </div>
+    </div>
+
+    <div id="pause-screen" class="overlay hidden">
+      <div class="panel pause-panel">
+        <p class="eyebrow">Doors barred</p>
+        <h2>Paused</h2>
+        <p class="pause-note">The night waits. Timers are frozen.</p>
+        <div class="pause-actions">
+          <button id="btn-resume" class="big-btn" type="button">Resume</button>
+          <button id="btn-restart" class="ghost-btn" type="button">Restart night</button>
+          <button id="btn-mute" class="ghost-btn" type="button"><span id="mute-label">Sound on</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="vitals">
+          <div class="vitals-row"><span>SURVIVOR</span><strong id="health-value">100</strong></div>
+          <div class="health-bar"><i id="health-fill"></i></div>
+        </div>
+        <div class="hud-stats">
+          <div class="stat"><span id="rooms-claimed">0</span><small>/<b id="rooms-total">4</b> rooms</small></div>
+          <div class="stat"><span id="fps">60</span><small>fps</small></div>
+        </div>
+      </div>
+
+      <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+      <div id="prompt" class="prompt hidden"><kbd>E</kbd><span id="prompt-text"></span></div>
+
+      <p id="controls-hint" class="controls-hint">
+        WASD move · Mouse look · Shift run · Space jump · E interact · Esc pause · M mute
+      </p>
+
+      <div id="touch-controls">
+        <div id="joystick" aria-label="Movement stick"><div id="joystick-knob"></div></div>
+        <div class="touch-buttons">
+          <button id="touch-jump" class="touch-btn" type="button">JUMP</button>
+          <button id="touch-interact" class="touch-btn accent" type="button">USE</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

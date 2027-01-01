@@ -11,6 +11,19 @@ game is ~75 kB of JavaScript and runs offline once built.
 ![Build phase](docs/preview-build.png)
 ![Wave phase](docs/preview-wave.png)
 
+## Night Fortress — the 3D game
+
+The 3D follow-up lives in [`night-fortress/`](night-fortress/README.md): a
+third-person Three.js + Rapier build with a haunted four-room house, a proper
+character controller and a collision-aware camera. It is developed in phases and
+currently covers **Phase 1** (world, movement, camera, physics, room claiming).
+
+```bash
+cd night-fortress
+npm install
+npm run dev          # http://localhost:5174 (the 2D prototype stays on 5173)
+```
+
 ## Play
 
 ```bash
