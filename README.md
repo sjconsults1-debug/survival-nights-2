@@ -28,7 +28,7 @@ npm run preview      # serves dist/ on :4173
 Tests and the art preview generator:
 
 ```bash
-npm test             # 16 tests: map, pathfinding, economy, balance sim, DOM boot
+npm test             # 17 tests: map, pathfinding, economy, balance sim, DOM boot
 npm run art          # re-renders docs/preview-*.png from the real renderer
 ```
 

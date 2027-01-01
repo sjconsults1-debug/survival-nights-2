@@ -266,7 +266,7 @@ Game (simulation) ──events──▶ main.ts ──▶ Hud (DOM) + Sfx (WebAu
 
 ## 13. Testing and QA
 
-Automated today (`npm test`, 16 tests):
+Automated today (`npm test`, 17 tests):
 
 - **Map/pathfinding** — rectangular geometry, slot/door/spawn counts, walkability, flow field
   reachability from every vent.
