@@ -14,19 +14,23 @@ game is ~75 kB of JavaScript and runs offline once built.
 ## Survival Night — the full match (`survival-night/`)
 
 The current, most complete build of the spec lives in
-[`survival-night/`](survival-night/README.md): claim a room in a haunted mansion, grow gold
-with your beds, upgrade the door, build turrets and workshops, and outlast the Dream Hunter —
-with five bots playing by the same rules.
+[`survival-night/`](survival-night/README.md): claim one of six rooms in a haunted mansion, grow
+gold with your beds, upgrade the door, build turrets and workshops, and outlast the Dream Hunter —
+with five bots playing by the same rules at Easy / Medium / Hard / Expert difficulty. Fully 2D,
+fully offline: animated survivors and monster, animated buildings, no external assets.
 
 ```bash
 cd survival-night
 npm install
 npm run dev          # http://localhost:5175
-npm test             # 58 tests
+npm test             # 82 tests
+npm run sprites      # re-export docs/sprites/*.png (532 animation frames)
 ```
 
 ![Room defence](survival-night/docs/preview-02-defence.png)
 ![Dream Hunter](survival-night/docs/preview-03-hunter.png)
+![Survivor walk cycle](survival-night/docs/sprites/survivor-you.png)
+![Dream Hunter animations](survival-night/docs/sprites/hunter.png)
 
 ## Night Fortress — the 3D game
 

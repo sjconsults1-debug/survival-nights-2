@@ -1,5 +1,5 @@
 /**
- * The mansion: a tile grid with six rooms off a central hall, plus the grid
+ * The mansion: a tile grid with six rooms off one main corridor, plus the grid
  * maths every other system needs (occupancy, A* pathfinding, line of sight).
  *
  * Pure data + algorithms, no rendering and no DOM, so it is fully unit-testable.
@@ -32,7 +32,7 @@ export interface RoomDef {
   spawn: Cell;
 }
 
-export const MAP = { cols: 53, rows: 46 } as const;
+export const MAP = { cols: 45, rows: 32 } as const;
 
 const ROOM_NAMES = [
   'Dust Parlour',
@@ -43,43 +43,63 @@ const ROOM_NAMES = [
   'Rust Chancel',
 ];
 
-/** Three room rows on each side of an 8-tile-wide central hall. */
-const ROOM_ROWS = [3, 18, 33];
-const ROOM_HEIGHT = 11;
-const LEFT_X = 3;
-const RIGHT_X = 33;
-const ROOM_WIDTH = 18;
-const HALL = { x: 23, y: 2, w: 8, h: 43 };
+/**
+ * The mansion layout from the design reference: three rooms above and three
+ * below one long main corridor, each room with a single double-width doorway
+ * onto it.
+ *
+ *   ┌──────┐ ┌──────┐ ┌──────┐
+ *   │ 0    │ │ 1    │ │ 2    │
+ *   └──D───┘ └──D───┘ └──D───┘
+ *   ═══════════ main corridor ═══════════
+ *   ┌──D───┐ ┌──D───┐ ┌──D───┐
+ *   │ 3    │ │ 4    │ │ 5    │
+ *   └──────┘ └──────┘ └──────┘
+ */
+const ROOM_COLS = [1, 16, 31];
+const ROOM_WIDTH = 13;
+const ROOM_HEIGHT = 10;
+/** Interior y of the two room rows. */
+const TOP_Y = 2;
+const BOTTOM_Y = 21;
+const CORRIDOR = { x: 1, y: 13, w: 43, h: 7 };
+/** Where the Dream Hunter climbs out of the dream. */
+export const PORTAL: Cell = { x: 2, y: 16 };
 
 export function buildRooms(): RoomDef[] {
   const rooms: RoomDef[] = [];
-  for (let row = 0; row < ROOM_ROWS.length; row++) {
-    const y0 = ROOM_ROWS[row];
-    const centreY = y0 + Math.floor(ROOM_HEIGHT / 2);
-    const leftId = row * 2;
+  for (let col = 0; col < ROOM_COLS.length; col++) {
+    const x0 = ROOM_COLS[col];
+    const doorX = x0 + Math.floor(ROOM_WIDTH / 2) - 1;
+
+    // top rooms: door in the bottom wall, corridor below
+    const topId = col;
     rooms.push({
-      id: leftId,
-      name: ROOM_NAMES[leftId],
-      rect: { x: LEFT_X, y: y0, w: ROOM_WIDTH, h: ROOM_HEIGHT },
+      id: topId,
+      name: ROOM_NAMES[topId],
+      rect: { x: x0, y: TOP_Y, w: ROOM_WIDTH, h: ROOM_HEIGHT },
       doorCells: [
-        { x: 21, y: centreY },
-        { x: 22, y: centreY },
+        { x: doorX, y: TOP_Y + ROOM_HEIGHT },
+        { x: doorX + 1, y: TOP_Y + ROOM_HEIGHT },
       ],
-      doorAnchor: { x: 23, y: centreY },
-      bed: { x: LEFT_X + 2, y: y0 + ROOM_HEIGHT - 2 },
-      spawn: { x: LEFT_X + 9, y: y0 + 5 },
+      doorAnchor: { x: doorX, y: TOP_Y + ROOM_HEIGHT + 1 },
+      bed: { x: x0 + 2, y: TOP_Y + 2 },
+      spawn: { x: x0 + 6, y: TOP_Y + 6 },
     });
+
+    // bottom rooms: door in the top wall, corridor above
+    const bottomId = col + 3;
     rooms.push({
-      id: leftId + 1,
-      name: ROOM_NAMES[leftId + 1],
-      rect: { x: RIGHT_X, y: y0, w: ROOM_WIDTH, h: ROOM_HEIGHT },
+      id: bottomId,
+      name: ROOM_NAMES[bottomId],
+      rect: { x: x0, y: BOTTOM_Y, w: ROOM_WIDTH, h: ROOM_HEIGHT },
       doorCells: [
-        { x: 31, y: centreY },
-        { x: 32, y: centreY },
+        { x: doorX, y: BOTTOM_Y - 1 },
+        { x: doorX + 1, y: BOTTOM_Y - 1 },
       ],
-      doorAnchor: { x: 30, y: centreY },
-      bed: { x: RIGHT_X + ROOM_WIDTH - 3, y: y0 + ROOM_HEIGHT - 2 },
-      spawn: { x: RIGHT_X + 9, y: y0 + 5 },
+      doorAnchor: { x: doorX, y: BOTTOM_Y - 2 },
+      bed: { x: x0 + 2, y: BOTTOM_Y + ROOM_HEIGHT - 3 },
+      spawn: { x: x0 + 6, y: BOTTOM_Y + 4 },
     });
   }
   return rooms;
@@ -107,7 +127,7 @@ export class World {
         this.doorCells.add(key(cell.x, cell.y));
       }
     }
-    this.carveRect(HALL, 'floor');
+    this.carveRect(CORRIDOR, 'floor');
 
     // Anything touching a floor becomes masonry; everything else stays void.
     for (let y = 0; y < rows; y++) {
@@ -193,11 +213,16 @@ export class World {
   isHall(x: number, y: number): boolean {
     return (
       this.isFloor(x, y) &&
-      x >= HALL.x &&
-      x < HALL.x + HALL.w &&
-      y >= HALL.y &&
-      y < HALL.y + HALL.h
+      x >= CORRIDOR.x &&
+      x < CORRIDOR.x + CORRIDOR.w &&
+      y >= CORRIDOR.y &&
+      y < CORRIDOR.y + CORRIDOR.h
     );
+  }
+
+  /** The main corridor rectangle (for decorations and the portal glow). */
+  get corridor(): Rect {
+    return { ...CORRIDOR };
   }
 
   /**

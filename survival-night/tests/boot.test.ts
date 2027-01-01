@@ -146,8 +146,13 @@ describe('game boot', () => {
     stepFrames(20);
 
     const canvas = document.getElementById('game') as HTMLCanvasElement;
-    // Centre of the viewport is where the player stands, i.e. inside their room.
-    canvas.dispatchEvent(new MouseEvent('pointerdown', { clientX: 210, clientY: 400, bubbles: true }));
+    const handle = window.survivalNight;
+    expect(handle).toBeDefined();
+    const human = handle!.match.human;
+    const screen = handle!.camera.worldToScreen(human.x, human.y);
+    canvas.dispatchEvent(
+      new MouseEvent('pointerdown', { clientX: Math.round(screen.x), clientY: Math.round(screen.y), bubbles: true }),
+    );
     const panel = document.getElementById('panel-build');
     if (panel) {
       expect(panel.classList.contains('hidden')).toBe(false);
@@ -182,5 +187,48 @@ describe('game boot', () => {
     (document.getElementById('btn-back') as HTMLButtonElement).click();
     expect(document.getElementById('screen-title')?.classList.contains('hidden')).toBe(false);
     expect(document.getElementById('top-bar')?.classList.contains('hidden')).toBe(true);
+  });
+
+  it('pauses the match with Escape and resumes from the overlay', () => {
+    vi.useFakeTimers();
+    (document.getElementById('btn-ready') as HTMLButtonElement).click();
+    vi.advanceTimersByTime(3_000);
+    vi.useRealTimers();
+
+    const handle = window.survivalNight!;
+    stepFrames(20);
+    const timeBefore = handle.match.time;
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.getElementById('screen-pause')?.classList.contains('hidden')).toBe(false);
+    stepFrames(20);
+    // the simulation is frozen while the overlay is up
+    expect(handle.match.time).toBe(timeBefore);
+
+    (document.getElementById('btn-resume') as HTMLButtonElement).click();
+    expect(document.getElementById('screen-pause')?.classList.contains('hidden')).toBe(true);
+    stepFrames(20);
+    expect(handle.match.time).toBeGreaterThan(timeBefore);
+
+    // the HUD pause button opens it again, and restart keeps the overlay closed
+    (document.getElementById('btn-pause') as HTMLButtonElement).click();
+    expect(document.getElementById('screen-pause')?.classList.contains('hidden')).toBe(false);
+    (document.getElementById('btn-restart') as HTMLButtonElement).click();
+    expect(document.getElementById('screen-pause')?.classList.contains('hidden')).toBe(true);
+    expect(handle.match.time).toBeLessThan(2);
+  });
+
+  it('applies the lobby difficulty to the running match', () => {
+    const expert = document.querySelector<HTMLButtonElement>('#difficulty button[data-difficulty="expert"]');
+    expect(expert).not.toBeNull();
+    expert!.click();
+    expect(expert!.classList.contains('active')).toBe(true);
+    expect(window.survivalNight!.match.difficulty).toBe('expert');
+
+    vi.useFakeTimers();
+    (document.getElementById('btn-ready') as HTMLButtonElement).click();
+    vi.advanceTimersByTime(3_000);
+    vi.useRealTimers();
+    expect(window.survivalNight!.match.difficulty).toBe('expert');
   });
 });

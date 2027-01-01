@@ -21,6 +21,9 @@ export class Player {
   readonly isBot: boolean;
   readonly name: string;
   readonly colours: { skin: string; hair: string; cloth: string; trim: string };
+  /** Hairstyle 0-5 and outfit 0-2, so all six survivors look different. */
+  readonly hairStyle: number;
+  readonly outfit: number;
 
   alive = true;
   roomId: number;
@@ -40,6 +43,9 @@ export class Player {
   facing: Facing = 'down';
   moving = false;
   animTime = 0;
+  /** 'build' while placing/upgrading, so the character plays the hammer animation. */
+  action: 'build' | 'repair' | null = null;
+  actionTimer = 0;
 
   /** Brief red flash when the hunter lands a hit (render only). */
   hitFlash = 0;
@@ -63,6 +69,8 @@ export class Player {
     this.isBot = index !== 0;
     this.name = SURVIVORS[index].name;
     this.colours = SURVIVORS[index];
+    this.hairStyle = SURVIVORS[index].hairStyle;
+    this.outfit = SURVIVORS[index].outfit;
     this.roomId = room.id;
     this.x = room.spawn.x + 0.5;
     this.y = room.spawn.y + 0.5;

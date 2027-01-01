@@ -390,6 +390,7 @@ export class Panels {
         sfx: Number(sfx.value) / 100,
         muted: mute.checked,
         quality: quality.value as Settings['quality'],
+        difficulty: this.settings.difficulty,
       };
       saveSettings(this.settings);
       this.hooks.onSettingsChange(this.settings);

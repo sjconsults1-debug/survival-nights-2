@@ -6,11 +6,16 @@
 
 export type Quality = 'low' | 'medium' | 'high';
 
+import type { Difficulty } from '../game/GameConfig';
+import { DIFFICULTIES } from '../game/GameConfig';
+
 export interface Settings {
   music: number;
   sfx: number;
   muted: boolean;
   quality: Quality;
+  /** Bot skill level chosen in the lobby. */
+  difficulty: Difficulty;
 }
 
 export interface Records {
@@ -20,7 +25,13 @@ export interface Records {
   bestMonstersFelled: number;
 }
 
-export const DEFAULT_SETTINGS: Settings = { music: 0.5, sfx: 0.7, muted: false, quality: 'high' };
+export const DEFAULT_SETTINGS: Settings = {
+  music: 0.5,
+  sfx: 0.7,
+  muted: false,
+  quality: 'high',
+  difficulty: 'medium',
+};
 export const DEFAULT_RECORDS: Records = { matches: 0, wins: 0, bestSurvivalSeconds: 0, bestMonstersFelled: 0 };
 
 const SETTINGS_KEY = 'survival-night.settings.v1';
@@ -52,6 +63,10 @@ export function loadSettings(): Settings {
       quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
         ? parsed.quality
         : DEFAULT_SETTINGS.quality,
+      difficulty:
+        parsed.difficulty && parsed.difficulty in DIFFICULTIES
+          ? (parsed.difficulty as Difficulty)
+          : DEFAULT_SETTINGS.difficulty,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

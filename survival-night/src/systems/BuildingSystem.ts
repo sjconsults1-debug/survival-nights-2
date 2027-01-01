@@ -102,6 +102,10 @@ export function placeBuilding(
   const building = new Building(nextBuildingId++, type, { x: cell.x, y: cell.y }, player.index);
   player.buildings.push(building);
   player.buildingsBuilt += 1;
+  const anchor = ctx.world.roomById(player.roomId).doorAnchor;
+  building.aim = Math.atan2(anchor.y - (cell.y + 0.5), anchor.x - (cell.x + 0.5));
+  player.action = 'build';
+  player.actionTimer = 0.9;
   ctx.effects.burst('build', cell.x + 0.5, cell.y + 0.5, 0.9, 0.5);
 
   if (type === 'mimic') revealMimic(ctx, player, building, rng);

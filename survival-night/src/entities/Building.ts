@@ -13,13 +13,21 @@ export class Building {
   revealed = false;
   /** Visual pulse timer for placement/upgrade effects. */
   flash = 0;
+  /** Barrels/bows track whatever the turret is shooting at (radians). */
+  aim = 0;
+  /** Seconds of muzzle-flash left after a shot. */
+  fireFlash = 0;
+  /** Stable 0-1 offset so identical buildings do not pulse in lockstep. */
+  readonly seed: number;
 
   constructor(
     readonly id: number,
     readonly type: TowerId,
     readonly cell: Cell,
     readonly ownerIndex: number,
-  ) {}
+  ) {
+    this.seed = ((cell.x * 7 + cell.y * 13) % 10) / 10;
+  }
 
   get def(): TowerDef {
     return TOWERS[this.type];

@@ -28,6 +28,12 @@ export class DreamHunter {
   patrolTimer = 0;
   stunTimer = 0;
   spawnTimer = 0;
+  /** Curse channel (level 2+): telegraphed, then a heavy blow. */
+  casting = false;
+  castTimer = 0;
+  castCooldown = 0;
+  /** Set when it levels up so the renderer can play the level-up animation. */
+  levelFlash = 0;
   hitFlash = 0;
   pathCooldown = 0;
 
@@ -63,6 +69,9 @@ export class DreamHunter {
   levelUp(): void {
     this.level += 1;
     this.hp = this.maxHp;
+    this.levelFlash = 1.6;
+    this.casting = false;
+    this.castTimer = 0;
   }
 
   takeDamage(amount: number): number {
@@ -91,5 +100,10 @@ export class DreamHunter {
     this.spawnTimer = 0;
     this.hitFlash = 0;
     this.facing = 'down';
+    this.casting = false;
+    this.castTimer = 0;
+    this.castCooldown = 0;
+    this.levelFlash = 0;
+    this.pathCooldown = 0;
   }
 }

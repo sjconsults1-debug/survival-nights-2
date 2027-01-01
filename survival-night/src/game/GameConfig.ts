@@ -64,16 +64,68 @@ export interface PlayerNameDef {
   hair: string;
   cloth: string;
   trim: string;
+  /** 0-5: bowl, long, bun, ponytail, spikes, beanie. */
+  hairStyle: number;
+  /** 0-2: scarf, apron, belt. */
+  outfit: number;
 }
 
 /** Original survivor cast (the reference roster is not copied). */
 export const SURVIVORS: PlayerNameDef[] = [
-  { name: 'You', skin: '#e7bf9f', hair: '#2a1a14', cloth: '#2f6f76', trim: '#b5423f' },
-  { name: 'Corvin', skin: '#d9b394', hair: '#3c2a1d', cloth: '#5b4a7a', trim: '#d9a441' },
-  { name: 'Marrow', skin: '#c9a78d', hair: '#1d1a17', cloth: '#7a4340', trim: '#8fb0c8' },
-  { name: 'Vesper', skin: '#e3c3a6', hair: '#6b3a2a', cloth: '#3f5b4a', trim: '#c9a35c' },
-  { name: 'Lumen', skin: '#eccdb0', hair: '#d7c9a8', cloth: '#40566f', trim: '#e0e5ec' },
-  { name: 'Ash', skin: '#bfa08c', hair: '#221d24', cloth: '#4a3f52', trim: '#8d2027' },
+  {
+    name: 'You',
+    skin: '#e7bf9f',
+    hair: '#2a1a14',
+    cloth: '#2f6f76',
+    trim: '#b5423f',
+    hairStyle: 0,
+    outfit: 0,
+  },
+  {
+    name: 'Corvin',
+    skin: '#d9b394',
+    hair: '#3c2a1d',
+    cloth: '#5b4a7a',
+    trim: '#d9a441',
+    hairStyle: 1,
+    outfit: 2,
+  },
+  {
+    name: 'Marrow',
+    skin: '#c9a78d',
+    hair: '#1d1a17',
+    cloth: '#7a4340',
+    trim: '#8fb0c8',
+    hairStyle: 2,
+    outfit: 1,
+  },
+  {
+    name: 'Vesper',
+    skin: '#e3c3a6',
+    hair: '#6b3a2a',
+    cloth: '#3f5b4a',
+    trim: '#c9a35c',
+    hairStyle: 3,
+    outfit: 0,
+  },
+  {
+    name: 'Lumen',
+    skin: '#eccdb0',
+    hair: '#d7c9a8',
+    cloth: '#40566f',
+    trim: '#e0e5ec',
+    hairStyle: 4,
+    outfit: 1,
+  },
+  {
+    name: 'Ash',
+    skin: '#bfa08c',
+    hair: '#221d24',
+    cloth: '#4a3f52',
+    trim: '#8d2027',
+    hairStyle: 5,
+    outfit: 2,
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -363,7 +415,16 @@ export const MONSTER = {
   fleeThreshold: 0.22,
   rewardGold: 120,
   rewardShards: 2,
-  portal: { x: 26, y: 2 },
+  /** Dream portal at the west end of the main corridor. */
+  portal: { x: 2, y: 16 },
+  /** From this level the hunter can channel a curse at a door. */
+  castFromLevel: 2,
+  /** Seconds between curses once unlocked. */
+  castEvery: 11,
+  /** Seconds the curse takes to channel (telegraphed, interruptible by a stun). */
+  castDuration: 1.2,
+  /** Bonus damage the curse adds to the next swing. */
+  castBonusDamage: 45,
 } as const;
 
 export function monsterStats(level: number): {
@@ -470,6 +531,97 @@ export const SHOP_EFFECTS = {
 // ---------------------------------------------------------------------------
 // Match — spec §20
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Bot difficulty — spec §5 (Easy / Medium / Hard / Expert)
+// ---------------------------------------------------------------------------
+
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
+
+export interface DifficultyDef {
+  id: Difficulty;
+  label: string;
+  blurb: string;
+  /** Seconds between a bot's decisions. */
+  thinkInterval: number;
+  /** Door health ratio at which a bot spends its Fix channel. */
+  repairAt: number;
+  /** Multiplier on the gold a bot keeps back for its next door upgrade. */
+  reserveFactor: number;
+  /** Ballistas the bot insists on having before anything else. */
+  minTurrets: number;
+  /** How many ballistas the bot will build. */
+  maxTurrets: number;
+  /** Door level it aims for before spending on turrets/tech. */
+  doorTarget: number;
+  /** 0-1: how eagerly it buys energy tech once a Moon well exists. */
+  techEagerness: number;
+  /** 0-1: chance per decision to spend dream shards. */
+  shopEagerness: number;
+  /** Uses the Shield ability when its door is close to breaking. */
+  usesShield: boolean;
+}
+
+export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
+  easy: {
+    id: 'easy',
+    label: 'Easy',
+    blurb: 'Slow decisions, basic upgrades, thin defences.',
+    thinkInterval: 3.2,
+    repairAt: 0.35,
+    reserveFactor: 0.6,
+    minTurrets: 1,
+    maxTurrets: 2,
+    doorTarget: 2,
+    techEagerness: 0.2,
+    shopEagerness: 0.1,
+    usesShield: false,
+  },
+  medium: {
+    id: 'medium',
+    label: 'Medium',
+    blurb: 'Balanced income and defence, repairs under attack.',
+    thinkInterval: 2.0,
+    repairAt: 0.6,
+    reserveFactor: 1,
+    minTurrets: 2,
+    maxTurrets: 4,
+    doorTarget: 3,
+    techEagerness: 0.55,
+    shopEagerness: 0.35,
+    usesShield: false,
+  },
+  hard: {
+    id: 'hard',
+    label: 'Hard',
+    blurb: 'Saves for key upgrades, reacts quickly to danger.',
+    thinkInterval: 1.3,
+    repairAt: 0.75,
+    reserveFactor: 1.15,
+    minTurrets: 2,
+    maxTurrets: 5,
+    doorTarget: 4,
+    techEagerness: 0.8,
+    shopEagerness: 0.6,
+    usesShield: true,
+  },
+  expert: {
+    id: 'expert',
+    label: 'Expert',
+    blurb: 'Optimises spending, stacks defensive technology, anticipates attacks.',
+    thinkInterval: 0.9,
+    repairAt: 0.85,
+    reserveFactor: 1.25,
+    minTurrets: 3,
+    maxTurrets: 6,
+    doorTarget: 5,
+    techEagerness: 1,
+    shopEagerness: 0.85,
+    usesShield: true,
+  },
+};
+
+export const DIFFICULTY_ORDER: Difficulty[] = ['easy', 'medium', 'hard', 'expert'];
 
 export const MATCH = {
   /** Seconds before the Dream Hunter first appears. */
