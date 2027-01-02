@@ -18,7 +18,7 @@ npm run dev            # http://localhost:5175/nights.html
 
 ```bash
 npm run build          # → dist/ (index.html = room defence, nights.html = SURVIVAL NIGHTS)
-npm test               # 227 tests, including 77 for SURVIVAL NIGHTS
+npm test               # 229 tests, including 79 for SURVIVAL NIGHTS
 npm run shot:nights    # re-render docs/nights-preview.png from the real scene
 ```
 
@@ -58,7 +58,7 @@ See [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md)
 cd survival-night
 npm install
 npm run dev          # http://localhost:5175
-npm test             # 227 tests  (150 room defence + 77 SURVIVAL NIGHTS)
+npm test             # 229 tests  (150 room defence + 79 SURVIVAL NIGHTS)
 npm run sprites      # re-export docs/sprites/*.png (655 animation frames)
 ```
 

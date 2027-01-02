@@ -22,6 +22,20 @@ const { window } = dom;
 window.document.body.className = 'nights-body';
 window.document.body.innerHTML = BODY;
 
+// Advertise a coarse pointer so the touch controls are enabled for the last test.
+const mediaList = (query: string): MediaQueryList =>
+  ({
+    matches: query.includes('coarse'),
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList;
+(window as unknown as { matchMedia: (query: string) => MediaQueryList }).matchMedia = mediaList;
+
 const wait = (ms: number): Promise<void> => new Promise((done) => window.setTimeout(done, ms));
 const $ = (id: string): HTMLElement => window.document.getElementById(id) as HTMLElement;
 const visible = (id: string): boolean => !$(id).classList.contains('hidden');
@@ -147,6 +161,62 @@ describe('the whole app', () => {
       expect(restarted.night).toBe(1);
       expect(restarted.phase).toBe('playing');
       expect(visible('screen-pause')).toBe(false);
+    },
+    30_000,
+  );
+
+  it(
+    'ends a run, saves the score, shows the results screen and restarts',
+    async () => {
+      const debug = debugHandle();
+      const sim = await import('../src/nights/sim/game');
+      debug.startRun('lone');
+      await waitFor(() => (debug.state()?.time ?? 0) > 0);
+      const state = debug.state()!;
+      state.kills = 12;
+      state.coins = 300;
+      const runsBefore = debug.progress().runs;
+
+      sim.damagePlayer(state, 999);
+      await waitFor(() => visible('screen-result'));
+
+      expect(visible('screen-result')).toBe(true);
+      expect($('result-title').textContent).toBe('You died');
+      expect($('result-reason').textContent!.length).toBeGreaterThan(0);
+      // The run was recorded through the storage layer, not just on screen.
+      expect(debug.progress().runs).toBe(runsBefore + 1);
+      expect(debug.progress().highScores.lone).toBeGreaterThan(0);
+
+      $('btn-result-restart').click();
+      await waitFor(() => (debug.state()?.time ?? 0) > 0);
+      expect(visible('screen-result')).toBe(false);
+      expect(debug.state()!.phase).toBe('playing');
+      expect(debug.state()!.player.hp).toBe(debug.state()!.player.maxHp);
+    },
+    30_000,
+  );
+
+  it(
+    'wires the touch action buttons to the simulation',
+    async () => {
+      const debug = debugHandle();
+      debug.startRun('zombie');
+      await waitFor(() => (debug.state()?.time ?? 0) > 0);
+      const state = debug.state()!;
+
+      expect(visible('touch-controls')).toBe(true);
+      state.player.mag = 1;
+      state.player.reserve = 40;
+      $('btn-reload').click();
+      await waitFor(() => state.player.reloading > 0);
+      expect(state.player.reloading).toBeGreaterThan(0);
+
+      // SWAP cycles to the next owned weapon.
+      state.player.owned.shotgun = true;
+      const before = state.player.weapon;
+      $('btn-switch').click();
+      await waitFor(() => state.player.weapon !== before);
+      expect(state.player.weapon).not.toBe(before);
     },
     30_000,
   );

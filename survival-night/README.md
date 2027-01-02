@@ -11,7 +11,7 @@ This Vite project now ships **two** complete games from one codebase:
 npm install
 npm run dev            # http://localhost:5175/nights.html  (SURVIVAL NIGHTS)
                        # http://localhost:5175/             (room defence)
-npm test               # 227 tests: 77 for SURVIVAL NIGHTS, 150 for room defence
+npm test               # 229 tests: 79 for SURVIVAL NIGHTS, 150 for room defence
 npm run shot:nights    # re-render docs/nights-preview.png from the real Phaser scene
 ```
 
@@ -69,7 +69,7 @@ survival-night/
 │  └─ audio/Sfx.ts       synthesised blips + ambient drone (Web Audio)
 ├─ nights.html            SURVIVAL NIGHTS stage + HUD + every screen
 ├─ src/nights/            SURVIVAL NIGHTS: core · data · sim · render · ui · audio  (see docs/NIGHTS.md)
-├─ tests/                227 tests — 150 room defence, 77 SURVIVAL NIGHTS
+├─ tests/                229 tests — 150 room defence, 79 SURVIVAL NIGHTS
 ├─ tools/                canvas-svg.ts (Canvas2D→SVG recorder) · preview.ts (PNG shots)
 │                        sprites.ts (sprite-sheet exporter)
 └─ docs/                 preview-*.png (art shots) · sprites/*.png (532 frames) · ARCHITECTURE.md
@@ -89,7 +89,7 @@ npm run dev          # http://localhost:5175
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175
-npm test             # 227 tests (150 room defence + 77 SURVIVAL NIGHTS)
+npm test             # 229 tests (150 room defence + 79 SURVIVAL NIGHTS)
 npm run shots        # re-render docs/preview-*.png from the shared painters
 npm run shot:phaser  # boot the REAL Phaser game headlessly → docs/phaser-preview.png
 npm run sprites      # re-export docs/sprites/*.png (9 sheets, 655 frames)

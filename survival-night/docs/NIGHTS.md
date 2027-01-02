@@ -156,7 +156,7 @@ new high score or best night, which is what the results screen shows.
 
 ## Tests
 
-`npm test` — 227 tests across 17 files. The SURVIVAL NIGHTS files are:
+`npm test` — 229 tests across 17 files. The SURVIVAL NIGHTS files are:
 
 | File | Covers |
 | --- | --- |
@@ -164,7 +164,7 @@ new high score or best night, which is what the results screen shows.
 | `tests/nights-render.test.ts` (14) | iso projection round-trip, tile geometry, hashing, ambient tint, every tile and prop kind, ground bakes per mode, low-quality bake, sheet layout and frame indices, pose ranges, player/enemy sheets, weapon + item sprites |
 | `tests/nights-ui.test.ts` (17) | HUD vitals/currency/weapon/base/prompt/toast/minimap, menu and mode cards, every menu button, shop purchase/equip and tab switching, upgrade cards, settings sliders, pause/intermission/results, screen hiding, input gating (movement, fire and reload blocked; Escape still works), stick normalisation |
 | `tests/nights-phaser.test.ts` (2) | boots the real scene in jsdom on a Skia canvas, bakes textures/animations, renders a non-blank frame in all three modes |
-| `tests/nights-app.test.ts` (4) | imports the real `main.ts` on top of the real `nights.html`: menu boot, run start with a live Phaser loop, pause → shop → buy → resume (time and position frozen), Zombie/Night Guard switching and pause → restart |
+| `tests/nights-app.test.ts` (6) | imports the real `main.ts` on top of the real `nights.html`: menu boot, run start with a live Phaser loop, pause → shop → buy → resume (time and position frozen), Zombie/Night Guard switching, pause → restart, defeat → results → score saved → play again, and the touch action buttons |
 
 `npm run shot:nights` re-renders `docs/nights-preview.png` from the real scene.
 
@@ -184,5 +184,5 @@ survival-night/
 │  └─ audio/audio.ts           WebAudio music + SFX
 ├─ tools/nights-harness.ts     headless Phaser harness (Skia + jsdom)
 ├─ tools/nights-shot.ts        preview renderer
-└─ tests/nights-*.test.ts      77 tests for this game
+└─ tests/nights-*.test.ts      79 tests for this game
 ```
