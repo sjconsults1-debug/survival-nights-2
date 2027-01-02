@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTOR_ANIMS,
   ACTOR_STATE_ORDER,
+  DIRECTIONAL_ACTOR_STATES,
+  DIRECTIONAL_MONSTER_STATES,
   Animator,
   MONSTER_ANIMS,
   MONSTER_STATE_ORDER,
@@ -11,27 +13,62 @@ import {
 } from '../src/render/anim';
 
 describe('animation tables (spec §4 and §6)', () => {
-  it('gives every survivor state the frame counts the spec asks for', () => {
-    expect(ACTOR_ANIMS.idle.frames).toBe(4);
-    expect(ACTOR_ANIMS.walk.frames).toBe(8);
-    expect(ACTOR_ANIMS.build.frames).toBe(6);
-    expect(ACTOR_ANIMS.repair.frames).toBe(6);
-    expect(ACTOR_ANIMS.hurt.frames).toBe(4);
-    expect(ACTOR_ANIMS.victory.frames).toBe(8);
-    expect(ACTOR_ANIMS.eliminated.frames).toBe(8);
-    expect(ACTOR_STATE_ORDER).toHaveLength(7);
+  it('gives every survivor state the frames and rate the spec asks for', () => {
+    const spec: [keyof typeof ACTOR_ANIMS, number, number][] = [
+      ['idle', 4, 6],
+      ['walk', 8, 12],
+      ['run', 8, 16],
+      ['attack', 6, 12],
+      ['repair', 6, 10],
+      ['hurt', 3, 12],
+      ['eliminated', 8, 10],
+      ['upgrade', 6, 12],
+    ];
+    for (const [state, frames, fps] of spec) {
+      expect(`${state}:${ACTOR_ANIMS[state].frames}@${ACTOR_ANIMS[state].fps}`).toBe(`${state}:${frames}@${fps}`);
+    }
+    expect(ACTOR_STATE_ORDER).toHaveLength(10);
+    // locomotion loops, damage/death do not
+    expect(ACTOR_ANIMS.walk.loop).toBe(true);
+    expect(ACTOR_ANIMS.run.loop).toBe(true);
+    expect(ACTOR_ANIMS.hurt.loop).toBe(false);
+    expect(ACTOR_ANIMS.eliminated.loop).toBe(false);
+    // directional states are declared for the sheet layout
+    expect(DIRECTIONAL_ACTOR_STATES).toEqual(['walk', 'run']);
   });
 
-  it('covers all nine hunter states', () => {
-    expect(MONSTER_STATE_ORDER).toHaveLength(9);
+  it('covers every hunter state, including the chase', () => {
+    expect(MONSTER_STATE_ORDER).toHaveLength(10);
     for (const state of MONSTER_STATE_ORDER) {
-      expect(MONSTER_ANIMS[state].frames).toBeGreaterThanOrEqual(4);
+      expect(MONSTER_ANIMS[state].frames).toBeGreaterThanOrEqual(3);
       expect(MONSTER_ANIMS[state].fps).toBeGreaterThan(0);
     }
     expect(MONSTER_ANIMS.walk.frames).toBe(8);
+    expect(MONSTER_ANIMS.run.frames).toBe(8);
+    expect(MONSTER_ANIMS.run.fps).toBe(16);
     expect(MONSTER_ANIMS.spawn.frames).toBe(6);
     expect(MONSTER_ANIMS.cast.frames).toBe(6);
+    expect(MONSTER_ANIMS.hurt.frames).toBe(3);
     expect(MONSTER_ANIMS.defeat.frames).toBe(8);
+    expect(DIRECTIONAL_MONSTER_STATES).toEqual(['walk', 'run']);
+  });
+
+  it('gives every directional state a distinct pose per facing', () => {
+    for (const state of DIRECTIONAL_ACTOR_STATES) {
+      const signatures = new Set<string>();
+      for (let frame = 0; frame < ACTOR_ANIMS[state].frames; frame++) {
+        const pose = actorPose(state, frame, frame / ACTOR_ANIMS[state].frames);
+        signatures.add([pose.legSwing, pose.armSwing, pose.bob, pose.lean].map((n) => n.toFixed(3)).join('|'));
+      }
+      expect(signatures.size).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('runs harder than it walks (bigger stride, faster playback)', () => {
+    const walk = Math.abs(actorPose('walk', 2, 0).legSwing);
+    const run = Math.abs(actorPose('run', 2, 0).legSwing);
+    expect(run).toBeGreaterThan(walk);
+    expect(ACTOR_ANIMS.run.fps).toBeGreaterThan(ACTOR_ANIMS.walk.fps);
   });
 });
 

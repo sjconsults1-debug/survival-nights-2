@@ -8,6 +8,7 @@ import {
   type ShopItemId,
   type TowerId,
 } from '../game/GameConfig';
+import { createBotRuntime, type BotRuntime } from '../game/botTypes';
 import type { RoomDef } from '../game/World';
 import { Bed } from './Bed';
 import { Door } from './Door';
@@ -43,8 +44,8 @@ export class Player {
   facing: Facing = 'down';
   moving = false;
   animTime = 0;
-  /** 'build' while placing/upgrading, so the character plays the hammer animation. */
-  action: 'build' | 'repair' | null = null;
+  /** Looping work animation: placing, upgrading or channelling a repair. */
+  action: 'build' | 'upgrade' | 'repair' | null = null;
   actionTimer = 0;
 
   /** Brief red flash when the hunter lands a hit (render only). */
@@ -55,6 +56,8 @@ export class Player {
   shieldCooldown = 0;
   botThinkTimer = 0;
   botRepairCooldown = 0;
+  /** State machine + pathing state, driven by `systems/BotBrain`. */
+  readonly bot: BotRuntime;
   /** Fractional energy waiting to be credited and its indicator timer. */
   energyPending = 0;
   energyIndicatorTimer = 0;
@@ -74,6 +77,7 @@ export class Player {
     this.roomId = room.id;
     this.x = room.spawn.x + 0.5;
     this.y = room.spawn.y + 0.5;
+    this.bot = createBotRuntime(this.x, this.y);
   }
 
   get bedIncome(): number {

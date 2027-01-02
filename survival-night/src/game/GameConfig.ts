@@ -58,6 +58,32 @@ export const PLAYER = {
   startingShards: 0,
 } as const;
 
+/**
+ * Bot behaviour tuning. Bots are survivors, not chess engines: they walk at a
+ * believable speed, take a moment to react and give up on an unreachable goal.
+ * All distances are tiles, all times are seconds of simulation.
+ */
+export const BOT = {
+  /** Walk speed. Slightly below PLAYER.speed so the human always feels quicker. */
+  speed: 3.6,
+  /** Collision radius used for bot bodies (same as the human). */
+  radius: 0.33,
+  /** How close to a goal cell counts as "arrived". */
+  arriveRadius: 0.3,
+  /** Seconds without measurable progress before RECOVER kicks in. */
+  stuckLimit: 2.5,
+  /** How long a bot will wait for a walk goal before acting from where it is. */
+  patience: 4,
+  /** Health ratio that makes a bot flee a breached room. */
+  escapeHealth: 0.5,
+  /** Minimum gap (tiles) a bot keeps between a build cell and its own body. */
+  buildClearance: 1.2,
+  /** How many route plans may fail in a row before RECOVER. */
+  planFailures: 2,
+  /** Seconds a bot stays in RECOVER before it starts working again. */
+  recoverHold: 0.8,
+} as const;
+
 export interface PlayerNameDef {
   name: string;
   skin: string;

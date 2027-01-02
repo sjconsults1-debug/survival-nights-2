@@ -80,6 +80,20 @@ export function paintRoomTrim(ctx: Ctx2D, room: RoomDef, sx: number, sy: number)
   ctx.restore();
 }
 
+/**
+ * Sconce positions for one room, in tile units.
+ *
+ * Shared by the mansion painter (which bakes the brackets and light pools) and
+ * the Phaser scene (which animates a flame on each one), so the animated flames
+ * always sit exactly on their painted brackets.
+ */
+export function roomSconces(room: { rect: { x: number; y: number; w: number } }): { x: number; y: number }[] {
+  return [2, Math.floor(room.rect.w / 2), room.rect.w - 3].map((offset) => ({
+    x: room.rect.x + offset,
+    y: room.rect.y - 0.35,
+  }));
+}
+
 /** Rug, wall sconces and cobwebs: the mansion should feel lived in. */
 export function paintRoomDecor(
   ctx: Ctx2D,
@@ -105,7 +119,8 @@ export function paintRoomDecor(
   ctx.stroke();
 
   // wall sconces along the top wall, each with a warm pool of light
-  for (const offset of [2, Math.floor(r.w / 2), r.w - 3]) {
+  for (const sconce of roomSconces(room)) {
+    const offset = sconce.x - room.rect.x;
     const screen = { x: sx + offset * TILE, y: sy - 0.35 * TILE };
     if (!low) glow(ctx, screen.x, screen.y + 6, 44, 'rgba(255, 176, 96, 0.32)', 0.5);
     ctx.fillStyle = '#241c14';

@@ -360,6 +360,14 @@ export function drawHunter(
       armAngle = -Math.sin(phase) * 0.6;
       bob = Math.abs(Math.sin(phase)) * 1.6 - 0.8;
       break;
+    case 'run':
+      // the chase: longer strides, a bobbing cloak and a forward tilt
+      legAngle = Math.sin(phase) * 0.95;
+      armAngle = -Math.sin(phase) * 0.95;
+      bob = Math.abs(Math.sin(phase)) * 2.4 - 1.2;
+      spin = Math.sin(phase) * 0.05;
+      scale = 1.04;
+      break;
     case 'idle':
       bob = Math.sin(phase) * 0.8;
       break;

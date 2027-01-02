@@ -22,12 +22,12 @@ survival-night/
 │  ├─ systems/           EconomySystem · BuildingSystem · CombatSystem · MonsterAI
 │  │                     BotBrain · TutorialSystem · SaveSystem · Effects
 │  ├─ phaser/            BootScene (bakes textures + anims) · PlayScene (sprites, camera, FX)
-│  │                     game.ts (Game factory) · textures.ts · sheets.ts · anim-map.ts · runtime.ts
+│  │                     game.ts · textures.ts · sheets.ts · anim-map.ts · anim-state.ts · runtime.ts
 │  ├─ render/            paint.ts (shared mansion painters) · actors.ts · anim.ts · Camera
 │  │                     SceneRenderer (headless preview renderer used by tools/ + tests)
 │  ├─ ui/                Hud · Panels · Screens · Input (keyboard + virtual joystick)
 │  └─ audio/Sfx.ts       synthesised blips + ambient drone (Web Audio)
-├─ tests/                99 tests (logic, animation, renderer, UI, boot, Phaser interop + headless render, full match)
+├─ tests/                150 tests (logic, animation state machine, renderer, UI, boot, Phaser interop + headless render, full match)
 ├─ tools/                canvas-svg.ts (Canvas2D→SVG recorder) · preview.ts (PNG shots)
 │                        sprites.ts (sprite-sheet exporter)
 └─ docs/                 preview-*.png (art shots) · sprites/*.png (532 frames) · ARCHITECTURE.md
@@ -47,10 +47,10 @@ npm run dev          # http://localhost:5175
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175
-npm test             # 99 tests
+npm test             # 149 tests
 npm run shots        # re-render docs/preview-*.png from the shared painters
 npm run shot:phaser  # boot the REAL Phaser game headlessly → docs/phaser-preview.png
-npm run sprites      # re-export docs/sprites/*.png (9 sheets, 532 frames)
+npm run sprites      # re-export docs/sprites/*.png (9 sheets, 655 frames)
 ```
 
 `dist/` is a static bundle: serve it from any web server (`npm run preview`, nginx, GitHub Pages…)
@@ -105,9 +105,49 @@ Difficulty is felt through the hunter, not only through the bots:
 | Hard | 1.3 s | 75 % | 2–5 | L4 | yes | L2 | ×1.30 |
 | Expert | 0.9 s | 85 % | 3–6 | L5 | yes | L3 | ×1.50 |
 
-Five bots play by the same rules through the same validated commands: they upgrade doors and beds,
-build turrets, Moon Energy and workshops, repair under attack, and buy dream-shop items. They can and
-do get eliminated.
+### Collision and movement
+
+One collision model (`src/systems/Collision.ts`) is shared by the human, the five bots and the Dream
+Hunter, so a wall can never be solid for one body and passable for another:
+
+| Geometry | Rule |
+| --- | --- |
+| Masonry and void | Solid for every actor. Movement is axis-separated, so a body slides along a wall instead of sticking to it. |
+| Doorway (closed door) | Solid for everyone, including the door's owner. The room is the playfield. |
+| Doorway (smashed door) | Open: survivors *and* the hunter can walk through it. |
+| Bed, ballista, cannon, well, any placed building | Solid furniture. A* treats these cells as blocked, so routes go around them instead of jamming into them. |
+| Outer ring | Not walkable; positions are clamped to the map and a clamp that would embed a body is rejected. |
+
+Two safety passes run on every simulation step: any body found inside geometry (a tower placed on
+top of it, a door rebuilt around it) is nudged to the nearest legal cell, and a survivor that ends up
+on the wrong side of a repaired door is returned to its room. Building placement refuses a tile
+somebody is standing on, so furniture can never spawn on top of an actor in the first place.
+
+The Dream Hunter uses the same walkable rules through A*: it will not step into masonry, a closed
+door or a turret, it re-paths when a door is repaired shut, and a stale route into a wall is dropped.
+
+### The five bots
+
+Each bot is an independent player running a real state machine (`src/systems/BotBrain.ts`) against
+the same information the human has. They walk the room with A*, act through the same validated
+commands (`placeBuilding`, `upgradeBed`, `upgradeDoor`, `startRepair`, `activateShield`,
+`buyShopItem`) and can be eliminated like anyone else.
+
+| State | Entered when | What it does |
+| --- | --- | --- |
+| `COLLECT_GOLD` | nothing is urgent | holds the income line beside its bed and decides what to buy next |
+| `UPGRADE_BED` | bed affordable and door level high enough | walks to the bed, then buys the next tier |
+| `UPGRADE_DOOR` | door below the difficulty's target and affordable | buys the next door level |
+| `BUILD_DEFENSE` | a turret/tech is affordable | walks to a legal site that keeps its room connected, then places or upgrades |
+| `REPAIR_DOOR` | door HP under the difficulty's repair threshold | walks to the doorway, then channels the Fix |
+| `DEFEND_ROOM` | hunter is inside the room and the bot is healthy | holds the far side of the room so the hunter walks the turrets' firing line |
+| `ESCAPE_DANGER` | hunter inside and health under 50 % (or no defence at all) | runs to the corner furthest from the hunter, raising Shield if it can |
+| `RECOVER` | no progress for 2.5 s, or two failed route plans | un-sticks itself, stands a beat, then picks a reachable goal |
+
+Bots also detect the monster explicitly (alive, targeting them, and which room it occupies), keep a
+gold reserve scaled by difficulty so they can always reach the next door level, and are throttled by
+the difficulty's think interval — Easy reflects for 3.2 s, Expert for 0.9 s. `botReport(match)` exposes
+what every bot is doing, which is what the tests assert on.
 
 ### Hunter behaviour (spec §13 — "no stuck monsters")
 
@@ -124,19 +164,57 @@ do get eliminated.
 
 ### Animation
 
-Every actor is animated by state, not moved as a static image. Animations are registered once in
-`BootScene` as `"{sheetKey}:{row}"` (e.g. `survivor-0:walk-left`, `hunter:cast`).
+Every actor is animated by state, not moved as a static image, and one module decides the state for
+everyone: `src/phaser/anim-state.ts`. The simulation is never asked to know about animation — it
+reports facts (speed, action, health, flags) and the state machine turns those into exactly one clip
+per frame. Because there is a single decision point, the human, the five bots and the hunter can
+never disagree about what "walking" or "hurt" means.
 
-| Actor | States (frames) |
+| Actor | States (frames @ fps) |
 | --- | --- |
-| Survivors (×6) | idle 4 · walk 8 × 4 directions · build 6 · repair 6 · hurt 4 · victory 8 · eliminated 8 |
-| Dream Hunter | spawn 6 · idle 4 · walk 8 × 4 directions · door attack 6 · cast 6 · hurt 4 · level up 6 · retreat 6 · defeat 8 |
+| Survivors (×6) | idle 4@6 · walk 8@12 × 4 directions · **run 8@16 × 4 directions** · attack 6@12 · build 6@12 · **upgrade 6@12** · repair 6@10 · hurt 3@12 · victory 8@8 · eliminated 8@10 |
+| Dream Hunter | spawn 6@8 · idle 4@6 · walk 8@12 × 4 · **run 8@16 × 4** · door attack 6@12 · cast 6@6 · hurt 3@12 · level up 6@12 · retreat 8@16 · defeat 8@10 |
 | Buildings | barrels/bows track and recoil at their target, radar sweeps, hammers swing, mimics breathe, webs turn, Moon wells pulse |
+| Doors | closed → cracked → smashed art per level, shake while breaking, dust puff, smoothed health bar |
+| Beds | upgrade pop, gold pulse while generating income |
+| Sconces | animated torch flame + glow on every wall torch (three per room) |
 
-`src/render/anim.ts` holds the tables plus `Animator`/`MonsterAnimator`; `src/phaser/anim-map.ts` maps
-actor/monster state to sheet rows; `src/phaser/sheets.ts` paints the frames; `src/phaser/PlayScene.ts`
-picks the state from the simulation (moving, building, repairing, hit-flashed, eliminated, casting,
-stunned, escaping …) so what you see is what the simulation is doing.
+**Priority.** When several facts are true at once the loudest wins, so a dying survivor never looks
+like it is still mining:
+
+```
+eliminated > victory > hurt > repair > upgrade > build > attack > run/walk > idle      (survivors)
+defeat > levelUp > spawn > cast > hurt > retreat > doorAttack > run/walk > idle         (hunter)
+```
+
+**No flicker, no needless restarts.** `PlayScene` calls `sprite.play(key, true)` and only when the
+key actually changed, so an animation is never re-triggered from frame 0 while it is already playing.
+One-shots (`hurt`, `attack`, `build`, `upgrade`, `repair`, `cast`, `levelUp`, `spawn`, `doorAttack`)
+hold their last frame instead of snapping back to idle; loops restart cleanly. The hunter's
+`doorAttack` restarts only when the door actually loses health, not every swing timer tick.
+
+**No sliding.** Two things keep feet and floor in sync:
+
+* **Locomotion is time-scaled to real movement.** `locomotionTimeScale(state, speed, reference)`
+  returns `clamp(speed / reference, 0.6, 1.8)` and is applied to the animator only for walk/run, so
+  a survivor slowed by a curse or a shield hits the ground at the rate its clip is playing. References
+  are `4.2` (survivor) and `2.6` (hunter).
+* **Positions are delta-time driven and smoothed.** The simulation is a fixed 20 Hz step fed by real
+  elapsed time, so gameplay speed does not depend on frame rate. The renderer chases the simulated
+  position with `smoothTo()` (`1 - e^(-rate·dt)`, frame-rate independent) and snaps instead of
+  sliding when an actor teleports or respawns. Sprites also face their actual travel direction, so a
+  bot is never seen moon-walking.
+
+**Everything is local and pooled.** All 112 animations are baked at boot from code painters into
+off-screen canvases (no image files, no network). Damage/gold/energy text, projectiles and impact
+puffs are recycled through pools (`takeText`, `pelletPool`, `puffPool`); the headless render test
+asserts that views were spawned, that fewer objects were allocated, and that views came back to the
+pool. Low quality mode drops the sconces and the hunter aura and keeps the pools.
+
+`src/render/anim.ts` holds the frame tables plus `Animator`/`MonsterAnimator`; `src/phaser/anim-map.ts`
+maps state to sheet rows (16 survivor rows, 16 hunter rows, 8 columns, 111 survivor frames);
+`src/phaser/anim-state.ts` holds the decision rules, the one-shot list and the smoothing helpers;
+`src/phaser/sheets.ts` paints the frames; `src/phaser/PlayScene.ts` only applies them.
 
 ## What is implemented, and where
 
@@ -184,13 +262,16 @@ npx tsc --noEmit && npm test && npm run build
 | --- | --- | --- |
 | `tests/match.test.ts` | 41 | boot, countdown, income, bed/door gating, placement validation, refunds, turret LoS damage, door breach, repair, shield, monster kill/escape/level-up, A\* routes, collisions, frame-rate independence, victory/defeat, restart, bot economy, tutorial, shop, save system, difficulty scaling, 8-minute stability run |
 | `tests/match-full.test.ts` | 3 | the complete match: one human (scripted through the same public API a player uses) + five bots, played to a terminal state on three difficulties, with every resource/door/building invariant checked; clean restart afterwards |
-| `tests/anim.test.ts` | 11 | animation tables match the spec frame counts, walk poses all differ, looping vs one-shot, facing resolution |
-| `tests/phaser.test.ts` | 10 | sheet layout (8 columns, 68 survivor / 78 hunter frames), state→row mapping, frame ranges, anim keys, painted cells via a Canvas2D→SVG recorder |
+| `tests/anim.test.ts` | 13 | animation tables match the spec frame counts, walk poses all differ, looping vs one-shot, facing resolution |
+| `tests/phaser.test.ts` | 10 | sheet layout (8 columns, 16 survivor / 16 hunter rows, 111 survivor frames), state→row mapping, per-row fps/loop, frame ranges, `animPlan()`, painted cells via a Canvas2D→SVG recorder |
 | `tests/phaser-runtime.test.ts` | 3 | imports the **real Phaser 3 ESM bundle** under jsdom and builds the real `BootScene`/`PlayScene` on top of `Phaser.Scene`, so the import shape and class wiring cannot silently rot |
-| `tests/phaser-render.test.ts` | 1 | boots the **whole game** headlessly (jsdom + a Skia-backed 2D canvas via `@napi-rs/canvas`), plays 3 s of night, and asserts the baked texture count, animation count, display list and a non-blank frame |
+| `tests/anim-state.test.ts` | 15 | the animation state machine: every survivor/hunter transition, priority order, one-shot vs loop, locomotion time-scale clamps, smoothing/snapping, and that no state ever asks for a row that does not exist |
+| `tests/phaser-render.test.ts` | 1 | boots the **whole game** headlessly (jsdom + a Skia-backed 2D canvas via `@napi-rs/canvas`), plays 5 s of night, and asserts baked textures, animations, the display list, 18 animated sconces, FX pooling (spawned > created, released > 0) and a non-blank frame |
 | `tests/render.test.ts` | 8 | the shared painters drawn through a Canvas2D→SVG recorder (floors, walls, hints, buildings, hunter, bars, effects, camera clamping), no-emoji/no-bitmap-asset checks, required DOM ids |
-| `tests/ui.test.ts` | 14 | HUD sync (currencies, roster crosses, mission, countdown, dawn pill, notifications, shield/fix states), build menu purchase + disabled states, door→bed upgrade chain, remove/refund, shop purchase, settings persistence, lobby ready countdown, how-to, result screens, replay/lobby buttons |
+| `tests/ui.test.ts` | 15 | HUD sync (currencies, roster crosses, mission, countdown, dawn pill, notifications, shield/fix states, player health bar), build menu purchase + disabled states, door→bed upgrade chain, remove/refund, shop purchase, settings persistence, lobby ready countdown, how-to, result screens, replay/lobby buttons |
 | `tests/boot.test.ts` | 8 | boots the real `src/main.ts` against the real `index.html` in jsdom: lobby → match, frames, keyboard movement, build/shop/settings, back to lobby, `Esc` pause/resume, lobby difficulty |
+| `tests/collision.test.ts` | 16 | the map grid and its fixed boundaries, walls stopping the player from every direction, closed doors blocking (and open doors passing), the hunter kept out of closed doorways and out of masonry, furniture blocking beds/towers, no build on a survivor, embedded bodies pushed out, wall-sliding, and no actor leaving the map |
+| `tests/bots.test.ts` | 17 | five independent bots: each reaches its own goal around furniture, never plans through closed doors or towers, stays out of geometry for two minutes, and demonstrably reaches COLLECT_GOLD, UPGRADE_DOOR, UPGRADE_BED, BUILD_DEFENSE, REPAIR_DOOR, DEFEND_ROOM, ESCAPE_DANGER and RECOVER from real conditions; plus per-bot economies and one bot's emergency not touching another's plan |
 
 `npm run shots` re-renders `docs/preview-*.png` through the same painters the Phaser textures are
 baked from, and `npm run shot:phaser` boots the actual Phaser game headlessly and exports the frame

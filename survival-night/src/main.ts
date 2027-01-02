@@ -14,6 +14,7 @@
 import './style.css';
 import { SIM_STEP, TILE } from './game/GameConfig';
 import { Match, type MoveInput } from './game/Match';
+import { doorOpenAt, solidObjectAt } from './systems/Collision';
 import type { Difficulty } from './game/GameConfig';
 import { KeyboardInput, VirtualJoystick, combineInputs } from './ui/Input';
 import type { Cell } from './game/World';
@@ -137,8 +138,12 @@ function pathInput(dt: number): MoveInput {
   if (pathAge <= 0) {
     pathAge = 0.4;
     path =
-      match.world.findPath(here, clickTarget, (cell) => match.world.roomByDoorCell(cell.x, cell.y)?.id === human.roomId) ??
-      [];
+      match.world.findPath(
+        here,
+        clickTarget,
+        (cell) => doorOpenAt(match, cell),
+        (cell) => solidObjectAt(match, cell),
+      ) ?? [];
   }
   while (path.length > 0) {
     const node = path[0];

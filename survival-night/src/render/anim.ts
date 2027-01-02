@@ -6,20 +6,41 @@
  * resolves to limb angles / offsets. The renderer only blits the resulting pose,
  * so characters never just slide around the map.
  *
- *   idle       4 frames  (breathing)
- *   walk       8 frames  (per direction)
- *   build      6 frames
- *   repair     6 frames
- *   hurt       4 frames  (one-shot)
- *   victory    8 frames
- *   eliminated 8 frames  (one-shot)
+ * Frame counts and frame rates follow the animation spec:
+ *
+ *   idle       4 frames @  6 fps  (breathing, looping)
+ *   walk       8 frames @ 12 fps  (per direction)
+ *   run        8 frames @ 16 fps  (per direction)
+ *   attack     6 frames @ 12 fps  (cornered swing)
+ *   build      6 frames @ 12 fps
+ *   upgrade    6 frames @ 12 fps
+ *   repair     6 frames @ 10 fps
+ *   hurt       3 frames @ 12 fps  (one-shot)
+ *   victory    8 frames @  8 fps
+ *   eliminated 8 frames @ 10 fps  (one-shot, plays once and holds)
+ *
+ * All playback is driven by elapsed seconds (`Animator.update(dt)`), so frame
+ * rate is independent of the render frame rate.
  */
 
 import type { Ctx2D } from './draw';
 
 export type Facing = 'down' | 'up' | 'left' | 'right';
 
-export type ActorState = 'idle' | 'walk' | 'build' | 'repair' | 'hurt' | 'victory' | 'eliminated';
+export type ActorState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'attack'
+  | 'build'
+  | 'upgrade'
+  | 'repair'
+  | 'hurt'
+  | 'victory'
+  | 'eliminated';
+
+/** States that are played per direction (four-directional movement). */
+export const DIRECTIONAL_ACTOR_STATES: ActorState[] = ['walk', 'run'];
 
 export interface AnimDef {
   frames: number;
@@ -28,20 +49,26 @@ export interface AnimDef {
 }
 
 export const ACTOR_ANIMS: Record<ActorState, AnimDef> = {
-  idle: { frames: 4, fps: 4, loop: true },
+  idle: { frames: 4, fps: 6, loop: true },
   walk: { frames: 8, fps: 12, loop: true },
-  build: { frames: 6, fps: 10, loop: true },
+  run: { frames: 8, fps: 16, loop: true },
+  attack: { frames: 6, fps: 12, loop: true },
+  build: { frames: 6, fps: 12, loop: false },
+  upgrade: { frames: 6, fps: 12, loop: false },
   repair: { frames: 6, fps: 10, loop: true },
-  hurt: { frames: 4, fps: 14, loop: false },
+  hurt: { frames: 3, fps: 12, loop: false },
   victory: { frames: 8, fps: 8, loop: true },
-  eliminated: { frames: 8, fps: 6, loop: false },
+  eliminated: { frames: 8, fps: 10, loop: false },
 };
 
 /** Sheet/QA order: the states in the order they are documented. */
 export const ACTOR_STATE_ORDER: ActorState[] = [
   'idle',
   'walk',
+  'run',
+  'attack',
   'build',
+  'upgrade',
   'repair',
   'hurt',
   'victory',
@@ -52,6 +79,7 @@ export type MonsterState =
   | 'spawn'
   | 'idle'
   | 'walk'
+  | 'run'
   | 'doorAttack'
   | 'cast'
   | 'hurt'
@@ -59,16 +87,20 @@ export type MonsterState =
   | 'retreat'
   | 'defeat';
 
+/** The hunter's chase and flight are directional too. */
+export const DIRECTIONAL_MONSTER_STATES: MonsterState[] = ['walk', 'run'];
+
 export const MONSTER_ANIMS: Record<MonsterState, AnimDef> = {
   spawn: { frames: 6, fps: 8, loop: false },
-  idle: { frames: 4, fps: 4, loop: true },
-  walk: { frames: 8, fps: 10, loop: true },
-  doorAttack: { frames: 6, fps: 8, loop: true },
+  idle: { frames: 4, fps: 6, loop: true },
+  walk: { frames: 8, fps: 12, loop: true },
+  run: { frames: 8, fps: 16, loop: true },
+  doorAttack: { frames: 6, fps: 12, loop: true },
   cast: { frames: 6, fps: 6, loop: true },
-  hurt: { frames: 4, fps: 12, loop: false },
-  levelUp: { frames: 6, fps: 8, loop: false },
-  retreat: { frames: 6, fps: 8, loop: true },
-  defeat: { frames: 8, fps: 8, loop: false },
+  hurt: { frames: 3, fps: 12, loop: false },
+  levelUp: { frames: 6, fps: 12, loop: false },
+  retreat: { frames: 8, fps: 16, loop: true },
+  defeat: { frames: 8, fps: 10, loop: false },
 };
 
 /** Everything the character painter needs for one frame. */
@@ -77,6 +109,7 @@ export const MONSTER_STATE_ORDER: MonsterState[] = [
   'spawn',
   'idle',
   'walk',
+  'run',
   'doorAttack',
   'cast',
   'hurt',
@@ -145,6 +178,29 @@ export function actorPose(state: ActorState, frame: number, t = 0): Pose {
       pose.armSwing = Math.sin(phase) * 0.06;
       break;
     }
+    case 'run': {
+      // longer stride, bigger bounce, forward lean
+      pose.legSwing = Math.sin(phase) * 1.15;
+      pose.armSwing = -Math.sin(phase) * 1.05;
+      pose.bob = Math.abs(Math.sin(phase)) * 2.1 - 1.05;
+      pose.lean = 0.16 + Math.sin(phase) * 0.04;
+      break;
+    }
+    case 'attack': {
+      // wind up, two strikes, recover
+      pose.tool = [0.4, 0.95, -0.9, 0.9, -0.35, 0.1][f] ?? 0;
+      pose.armSwing = -pose.tool * 0.8;
+      pose.lean = 0.12 + (pose.tool > 0 ? -0.05 : 0.08);
+      pose.bob = pose.tool < 0 ? 0.9 : 0.2;
+      break;
+    }
+    case 'upgrade': {
+      pose.tool = [0.2, 0.8, 1, 0.6, 0.2, 0][f] ?? 0;
+      pose.armsUp = [0, 0.2, 0.5, 0.8, 0.9, 1][f] ?? 0;
+      pose.bob = -pose.armsUp * 1.6;
+      pose.squash = 1 + pose.armsUp * 0.03;
+      break;
+    }
     case 'build': {
       pose.tool = [0.95, 0.35, -0.45, -0.95, -0.35, 0.4][f] ?? 0;
       pose.bob = [0.8, 0.4, 0.1, 0, 0.2, 0.5][f] ?? 0;
@@ -159,7 +215,7 @@ export function actorPose(state: ActorState, frame: number, t = 0): Pose {
       break;
     }
     case 'hurt': {
-      const kick = [1, 0.7, 0.4, 0.15][f] ?? 0;
+      const kick = [1, 0.65, 0.25][f] ?? 0;
       pose.lean = -0.26 * kick;
       pose.alpha = 1 - kick * 0.35;
       pose.bob = -1.2 * kick;
