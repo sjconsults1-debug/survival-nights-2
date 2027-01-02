@@ -25,7 +25,7 @@ See [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md)
 cd survival-night
 npm install
 npm run dev          # http://localhost:5175
-npm test             # 116 tests  (incl. a full 1-human + 5-bot match)
+npm test             # 150 tests  (incl. a full 1-human + 5-bot match)
 npm run sprites      # re-export docs/sprites/*.png (655 animation frames)
 ```
 
@@ -64,7 +64,7 @@ npm run preview      # serves dist/ on :4173
 Tests and the art preview generator:
 
 ```bash
-npm test             # 116 tests: map, pathfinding, economy, animation, renderer, UI, headless match
+npm test             # 150 tests: map, pathfinding, economy, animation, renderer, UI, headless match
 npm run art          # re-renders docs/preview-*.png from the real renderer
 ```
 

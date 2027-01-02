@@ -17,6 +17,7 @@ the game rules, so the rules are testable without a browser.
                 │ runtime (match, tick, …)      │ onTileClick / onTileHover
 ┌───────────────▼───────────────────────────────┴──────────────────────┐
 │ src/phaser — BootScene, PlayScene, textures, sheets, anim-map        │
+│ src/systems — Match systems: collision, bots, monster, combat, build │
 │ baked textures · y-sorted sprites · camera follow · FX · selection   │
 └───────────────┬──────────────────────────────────────────────────────┘
                 │ read-only snapshots each rendered frame
@@ -116,6 +117,45 @@ actor is moving, so bots never strafe sideways.
 Animation frame counts come from `src/render/anim.ts` (`ACTOR_ANIMS`, `MONSTER_ANIMS`), which is
 unit-tested against the spec and reused by the sprite-sheet exporter, so the exported PNGs and the
 runtime animations can never disagree.
+
+## Collision
+
+`src/systems/Collision.ts` is the single source of truth for "can a body be here".
+
+* `canStandAt(ctx, x, y, r)` samples the tile grid through `World.circleHitsSolid`, treating void,
+  masonry and **closed** doorways as solid and open (smashed) doorways as passable, plus
+  `solidObjectAt()` for beds and every placed building.
+* `tryMoveActor()` moves on one axis at a time so actors slide along geometry, clamps to the map and
+  rolls back a clamp that would embed the body.
+* `unstickActor()` and `keepSurvivorInside()` are the two safety passes `Match.update` runs each step:
+  nobody stays inside furniture, nobody is sealed out of its own room.
+* `World.findPath(from, to, passDoor, blocked)` takes the same door policy and object predicate, so
+  pathfinding and walking can never disagree about what is solid.
+
+`Match.tryMove` (human), `BotBrain.moveBot` (bots) and the hunter's `walk` all funnel through it.
+Regression tests: `tests/collision.test.ts`.
+
+## Bots
+
+`src/systems/BotBrain.ts` runs a per-bot state machine (`game/botTypes.ts` holds the types, the state
+list and the runtime record):
+
+```
+COLLECT_GOLD → UPGRADE_BED → UPGRADE_DOOR → BUILD_DEFENSE
+             ↑                                        │
+             └── REPAIR_DOOR · DEFEND_ROOM · ESCAPE_DANGER · RECOVER
+```
+
+* `moveBot()` runs every simulation step (A* route, `tryMoveActor`, facing, walk clock, stuck
+  detector), `act()` runs the pending command on arrival, and `think()` re-decides on the
+  difficulty's beat (`DIFFICULTIES[d].thinkInterval`).
+* Monster detection is explicit: `hunterActive`, the room the hunter occupies, and whether it is
+  currently targeting this bot decide between DEFEND_ROOM and ESCAPE_DANGER.
+* A build site is only accepted if it keeps the bot's bed and doorway reachable, so a bot can never
+  wall itself in.
+* `botReport(ctx)` returns `{ index, state, goal, stuck }` for the HUD and the tests.
+
+Regression tests: `tests/bots.test.ts` (state coverage, navigation, independence, recovery).
 
 ## Depth and sorting
 

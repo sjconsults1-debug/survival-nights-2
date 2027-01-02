@@ -63,6 +63,15 @@ export function validatePlacement(
   if (player.buildings.some((b) => b.cell.x === cell.x && b.cell.y === cell.y)) {
     return { ok: false, reason: 'That tile is already occupied' };
   }
+  // Never build on top of a survivor: furniture is solid, so placing it under a
+  // body would embed that body inside geometry.
+  const occupied = ctx.players.some(
+    (other) =>
+      other.alive &&
+      ctx.world.roomById(other.roomId).id === room.id &&
+      Math.hypot(other.x - (cell.x + 0.5), other.y - (cell.y + 0.5)) < 0.7,
+  );
+  if (occupied) return { ok: false, reason: 'Someone is standing there' };
   if (player.door.level < def.levelRequiresDoor) {
     return { ok: false, reason: `Needs door level ${def.levelRequiresDoor}` };
   }

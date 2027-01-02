@@ -99,6 +99,30 @@ describe('HUD', () => {
     expect(fix.disabled).toBe(false);
   });
 
+  it('shows player health and reacts to damage', () => {
+    const match = new Match();
+    const hud = new Hud(document);
+    hud.setVisible(true);
+    hud.sync(match);
+    const vitals = document.getElementById('vitals') as HTMLElement;
+    const fill = document.getElementById('vitals-fill') as HTMLElement;
+    const value = document.getElementById('vitals-value') as HTMLElement;
+    expect(vitals.classList.contains('hidden')).toBe(false);
+    expect(fill.style.width).toBe('100%');
+    expect(value.textContent).toBe('100');
+
+    match.human.health = 25;
+    hud.sync(match);
+    expect(fill.style.width).toBe('25%');
+    expect(value.textContent).toBe('25');
+    expect(vitals.classList.contains('low')).toBe(true);
+
+    match.human.health = 100;
+    hud.sync(match);
+    expect(fill.style.width).toBe('100%');
+    expect(vitals.classList.contains('low')).toBe(false);
+  });
+
   it('marks eliminated survivors with a cross and tracks the monster target', () => {
     const match = new Match();
     const hud = new Hud(document);

@@ -27,7 +27,7 @@ survival-night/
 │  │                     SceneRenderer (headless preview renderer used by tools/ + tests)
 │  ├─ ui/                Hud · Panels · Screens · Input (keyboard + virtual joystick)
 │  └─ audio/Sfx.ts       synthesised blips + ambient drone (Web Audio)
-├─ tests/                116 tests (logic, animation state machine, renderer, UI, boot, Phaser interop + headless render, full match)
+├─ tests/                150 tests (logic, animation state machine, renderer, UI, boot, Phaser interop + headless render, full match)
 ├─ tools/                canvas-svg.ts (Canvas2D→SVG recorder) · preview.ts (PNG shots)
 │                        sprites.ts (sprite-sheet exporter)
 └─ docs/                 preview-*.png (art shots) · sprites/*.png (532 frames) · ARCHITECTURE.md
@@ -47,7 +47,7 @@ npm run dev          # http://localhost:5175
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175
-npm test             # 116 tests
+npm test             # 149 tests
 npm run shots        # re-render docs/preview-*.png from the shared painters
 npm run shot:phaser  # boot the REAL Phaser game headlessly → docs/phaser-preview.png
 npm run sprites      # re-export docs/sprites/*.png (9 sheets, 655 frames)
@@ -105,9 +105,49 @@ Difficulty is felt through the hunter, not only through the bots:
 | Hard | 1.3 s | 75 % | 2–5 | L4 | yes | L2 | ×1.30 |
 | Expert | 0.9 s | 85 % | 3–6 | L5 | yes | L3 | ×1.50 |
 
-Five bots play by the same rules through the same validated commands: they upgrade doors and beds,
-build turrets, Moon Energy and workshops, repair under attack, and buy dream-shop items. They can and
-do get eliminated.
+### Collision and movement
+
+One collision model (`src/systems/Collision.ts`) is shared by the human, the five bots and the Dream
+Hunter, so a wall can never be solid for one body and passable for another:
+
+| Geometry | Rule |
+| --- | --- |
+| Masonry and void | Solid for every actor. Movement is axis-separated, so a body slides along a wall instead of sticking to it. |
+| Doorway (closed door) | Solid for everyone, including the door's owner. The room is the playfield. |
+| Doorway (smashed door) | Open: survivors *and* the hunter can walk through it. |
+| Bed, ballista, cannon, well, any placed building | Solid furniture. A* treats these cells as blocked, so routes go around them instead of jamming into them. |
+| Outer ring | Not walkable; positions are clamped to the map and a clamp that would embed a body is rejected. |
+
+Two safety passes run on every simulation step: any body found inside geometry (a tower placed on
+top of it, a door rebuilt around it) is nudged to the nearest legal cell, and a survivor that ends up
+on the wrong side of a repaired door is returned to its room. Building placement refuses a tile
+somebody is standing on, so furniture can never spawn on top of an actor in the first place.
+
+The Dream Hunter uses the same walkable rules through A*: it will not step into masonry, a closed
+door or a turret, it re-paths when a door is repaired shut, and a stale route into a wall is dropped.
+
+### The five bots
+
+Each bot is an independent player running a real state machine (`src/systems/BotBrain.ts`) against
+the same information the human has. They walk the room with A*, act through the same validated
+commands (`placeBuilding`, `upgradeBed`, `upgradeDoor`, `startRepair`, `activateShield`,
+`buyShopItem`) and can be eliminated like anyone else.
+
+| State | Entered when | What it does |
+| --- | --- | --- |
+| `COLLECT_GOLD` | nothing is urgent | holds the income line beside its bed and decides what to buy next |
+| `UPGRADE_BED` | bed affordable and door level high enough | walks to the bed, then buys the next tier |
+| `UPGRADE_DOOR` | door below the difficulty's target and affordable | buys the next door level |
+| `BUILD_DEFENSE` | a turret/tech is affordable | walks to a legal site that keeps its room connected, then places or upgrades |
+| `REPAIR_DOOR` | door HP under the difficulty's repair threshold | walks to the doorway, then channels the Fix |
+| `DEFEND_ROOM` | hunter is inside the room and the bot is healthy | holds the far side of the room so the hunter walks the turrets' firing line |
+| `ESCAPE_DANGER` | hunter inside and health under 50 % (or no defence at all) | runs to the corner furthest from the hunter, raising Shield if it can |
+| `RECOVER` | no progress for 2.5 s, or two failed route plans | un-sticks itself, stands a beat, then picks a reachable goal |
+
+Bots also detect the monster explicitly (alive, targeting them, and which room it occupies), keep a
+gold reserve scaled by difficulty so they can always reach the next door level, and are throttled by
+the difficulty's think interval — Easy reflects for 3.2 s, Expert for 0.9 s. `botReport(match)` exposes
+what every bot is doing, which is what the tests assert on.
 
 ### Hunter behaviour (spec §13 — "no stuck monsters")
 
@@ -228,8 +268,10 @@ npx tsc --noEmit && npm test && npm run build
 | `tests/anim-state.test.ts` | 15 | the animation state machine: every survivor/hunter transition, priority order, one-shot vs loop, locomotion time-scale clamps, smoothing/snapping, and that no state ever asks for a row that does not exist |
 | `tests/phaser-render.test.ts` | 1 | boots the **whole game** headlessly (jsdom + a Skia-backed 2D canvas via `@napi-rs/canvas`), plays 5 s of night, and asserts baked textures, animations, the display list, 18 animated sconces, FX pooling (spawned > created, released > 0) and a non-blank frame |
 | `tests/render.test.ts` | 8 | the shared painters drawn through a Canvas2D→SVG recorder (floors, walls, hints, buildings, hunter, bars, effects, camera clamping), no-emoji/no-bitmap-asset checks, required DOM ids |
-| `tests/ui.test.ts` | 14 | HUD sync (currencies, roster crosses, mission, countdown, dawn pill, notifications, shield/fix states), build menu purchase + disabled states, door→bed upgrade chain, remove/refund, shop purchase, settings persistence, lobby ready countdown, how-to, result screens, replay/lobby buttons |
+| `tests/ui.test.ts` | 15 | HUD sync (currencies, roster crosses, mission, countdown, dawn pill, notifications, shield/fix states, player health bar), build menu purchase + disabled states, door→bed upgrade chain, remove/refund, shop purchase, settings persistence, lobby ready countdown, how-to, result screens, replay/lobby buttons |
 | `tests/boot.test.ts` | 8 | boots the real `src/main.ts` against the real `index.html` in jsdom: lobby → match, frames, keyboard movement, build/shop/settings, back to lobby, `Esc` pause/resume, lobby difficulty |
+| `tests/collision.test.ts` | 16 | the map grid and its fixed boundaries, walls stopping the player from every direction, closed doors blocking (and open doors passing), the hunter kept out of closed doorways and out of masonry, furniture blocking beds/towers, no build on a survivor, embedded bodies pushed out, wall-sliding, and no actor leaving the map |
+| `tests/bots.test.ts` | 17 | five independent bots: each reaches its own goal around furniture, never plans through closed doors or towers, stays out of geometry for two minutes, and demonstrably reaches COLLECT_GOLD, UPGRADE_DOOR, UPGRADE_BED, BUILD_DEFENSE, REPAIR_DOOR, DEFEND_ROOM, ESCAPE_DANGER and RECOVER from real conditions; plus per-bot economies and one bot's emergency not touching another's plan |
 
 `npm run shots` re-renders `docs/preview-*.png` through the same painters the Phaser textures are
 baked from, and `npm run shot:phaser` boots the actual Phaser game headlessly and exports the frame

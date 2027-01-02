@@ -272,6 +272,64 @@ body {
 }
 
 /* ------------------------------------------------------------------ roster */
+#vitals {
+  position: absolute;
+  right: 12px;
+  bottom: 168px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 164, 65, 0.28);
+  background: rgba(10, 12, 16, 0.72);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  z-index: 6;
+  pointer-events: none;
+}
+
+#vitals .vitals-heart {
+  color: #ff8f92;
+  font-weight: 700;
+}
+
+#vitals .vitals-track {
+  width: 78px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#vitals .vitals-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7fd39b, #b6e3a8);
+  transition: width 140ms linear, background 200ms linear;
+}
+
+#vitals.low .vitals-fill {
+  background: linear-gradient(90deg, #e2504f, #ff8f92);
+}
+
+body.touch #vitals {
+  bottom: 178px;
+  right: 14px;
+}
+
+#vitals.low {
+  border-color: rgba(226, 80, 79, 0.55);
+  animation: vitals-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes vitals-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+
 #roster {
   position: absolute;
   inset: 52px 8px auto 8px;

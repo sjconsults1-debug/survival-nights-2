@@ -107,6 +107,9 @@ export function buildRooms(): RoomDef[] {
 
 export const key = (x: number, y: number): string => `${x},${y}`;
 
+/** Hard cap on A* expansions: the mansion is small, so this is a guard, not a limit. */
+export const MAX_PATH_NODES = 6000;
+
 export class World {
   readonly cols: number;
   readonly rows: number;
@@ -211,12 +214,16 @@ export class World {
   }
 
   isHall(x: number, y: number): boolean {
+    // Accepts tile coordinates and body positions (the tests and the renderer
+    // both ask "is this point in the hall?").
+    const cx = Math.floor(x);
+    const cy = Math.floor(y);
     return (
-      this.isFloor(x, y) &&
-      x >= CORRIDOR.x &&
-      x < CORRIDOR.x + CORRIDOR.w &&
-      y >= CORRIDOR.y &&
-      y < CORRIDOR.y + CORRIDOR.h
+      this.isFloor(cx, cy) &&
+      cx >= CORRIDOR.x &&
+      cx < CORRIDOR.x + CORRIDOR.w &&
+      cy >= CORRIDOR.y &&
+      cy < CORRIDOR.y + CORRIDOR.h
     );
   }
 
@@ -297,14 +304,25 @@ export class World {
     return false;
   }
 
-  /** A* over the tile grid (4-neighbour). Returns cells excluding `from`. */
+  /**
+   * A* over the tile grid (4-neighbour). Returns cells excluding `from`.
+   *
+   * `blocked` lets callers exclude solid furniture (beds, towers): without it a
+   * route would happily run through a ballista and the walker would jam against
+   * it — which is exactly how actors used to get stuck in a full room.
+   */
   findPath(
     from: Cell,
     to: Cell,
     passDoor?: (cell: Cell) => boolean,
-    maxNodes = 6000,
+    blocked?: (cell: Cell) => boolean,
   ): Cell[] | null {
-    if (!this.isWalkable(to.x, to.y, passDoor)) return null;
+    const walkable = (x: number, y: number): boolean => {
+      if (!this.isWalkable(x, y, passDoor)) return false;
+      if (blocked && blocked({ x, y })) return false;
+      return true;
+    };
+    if (!walkable(to.x, to.y)) return null;
     if (from.x === to.x && from.y === to.y) return [];
 
     const startKey = key(from.x, from.y);
@@ -319,7 +337,7 @@ export class World {
     while (open.size > 0) {
       const currentKey = open.pop() as string;
       if (currentKey === goalKey) return this.reconstruct(cameFrom, cells, currentKey);
-      if (++expanded > maxNodes) break;
+      if (++expanded > MAX_PATH_NODES) break;
       const current = cells.get(currentKey) as Cell;
       const currentG = gScore.get(currentKey) ?? 0;
       for (const [dx, dy] of [
@@ -330,7 +348,7 @@ export class World {
       ] as const) {
         const nx = current.x + dx;
         const ny = current.y + dy;
-        if (!this.isWalkable(nx, ny, passDoor)) continue;
+        if (!walkable(nx, ny)) continue;
         const nKey = key(nx, ny);
         const tentative = currentG + 1;
         if (tentative >= (gScore.get(nKey) ?? Infinity)) continue;

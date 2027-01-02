@@ -3,6 +3,7 @@
  * notifications and the Shield / Fix buttons. It only reads match state.
  */
 
+import { PLAYER } from '../game/GameConfig';
 import type { Match } from '../game/Match';
 import type { Player } from '../entities/Player';
 
@@ -32,6 +33,9 @@ export class Hud {
   private readonly topBar: HTMLElement;
   private readonly missionEl: HTMLElement;
   private readonly actions: HTMLElement;
+  private readonly vitals: HTMLElement;
+  private readonly vitalsFill: HTMLElement;
+  private readonly vitalsValue: HTMLElement;
 
   private slots: HTMLElement[] = [];
   private renderedNotificationIds = new Set<number>();
@@ -64,6 +68,9 @@ export class Hud {
     this.topBar = must(doc, 'top-bar');
     this.missionEl = must(doc, 'mission');
     this.actions = must(doc, 'actions');
+    this.vitals = must(doc, 'vitals');
+    this.vitalsFill = must(doc, 'vitals-fill');
+    this.vitalsValue = must(doc, 'vitals-value');
 
     this.shieldButton.addEventListener('click', () => this.onShield());
     this.fixButton.addEventListener('click', () => this.onFix());
@@ -77,6 +84,7 @@ export class Hud {
       this.dawn,
       this.notifications,
       this.actions,
+      this.vitals,
     ]) {
       el.classList.toggle('hidden', !visible);
     }
@@ -94,6 +102,7 @@ export class Hud {
     this.syncDawn(match);
     this.syncCountdown(match);
     this.syncNotifications(match);
+    this.syncVitals(match);
     this.syncActions(match);
   }
 
@@ -248,6 +257,20 @@ export class Hud {
     while (this.notifications.children.length > Math.max(1, match.notifications.length)) {
       this.notifications.firstElementChild?.remove();
     }
+  }
+
+  /**
+   * Player health. The survivor has always had HP and could always die, but the
+   * HUD never showed it — the bar is the only feedback that a breach is costing
+   * something before it is fatal.
+   */
+  private syncVitals(match: Match): void {
+    const human = match.human;
+    const ratio = Math.max(0, Math.min(1, human.health / PLAYER.hp));
+    this.vitals.classList.toggle('low', ratio <= 0.35);
+    this.vitalsFill.style.width = `${Math.round(ratio * 100)}%`;
+    this.vitalsValue.textContent = String(Math.max(0, Math.round(human.health)));
+    this.vitals.setAttribute('aria-label', `Health ${Math.round(human.health)} of ${PLAYER.hp}`);
   }
 
   private syncActions(match: Match): void {

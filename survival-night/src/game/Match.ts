@@ -31,6 +31,7 @@ import {
   upgradeDoor,
 } from '../systems/BuildingSystem';
 import { tickBots } from '../systems/BotBrain';
+import { BODY_RADIUS, keepSurvivorInside, tryMoveActor, unstickActor } from '../systems/Collision';
 import { tickMonster } from '../systems/MonsterAI';
 import { activateShield, startRepair, tickTurrets, tickUpkeep } from '../systems/CombatSystem';
 import type { ActionResult, MatchContext, NotificationKind } from './types';
@@ -167,6 +168,7 @@ export class Match implements MatchContext {
     tickIncome(this, step);
     tickUpkeep(this, step);
     this.moveHuman(step, input);
+    this.placeSurvivorsInBounds();
     tickMonster(this, step, this.rng);
     tickTurrets(this, step);
     tickBots(this, step, this.rng);
@@ -205,26 +207,27 @@ export class Match implements MatchContext {
     }
   }
 
-  /** Axis-separated collision so survivors slide along walls instead of sticking. */
+  /**
+   * Survivor movement uses the shared collision model (`systems/Collision`):
+   * walls, void, closed doors, beds and buildings all block, and a body may
+   * slide along geometry instead of sticking to it.
+   */
   private tryMove(player: Player, dx: number, dy: number): void {
-    const solid = (cell: Cell): boolean => {
-      for (const other of this.players) {
-        const room = this.world.roomById(other.roomId);
-        if (cell.x === room.bed.x && cell.y === room.bed.y) return true;
-        if (other.buildings.some((b) => b.cell.x === cell.x && b.cell.y === cell.y)) return true;
-      }
-      return false;
-    };
-    const passDoor = (cell: Cell): boolean => {
-      const room = this.world.roomByDoorCell(cell.x, cell.y);
-      return Boolean(room && room.id === player.roomId);
-    };
-    const nextX = player.x + dx;
-    if (!this.world.circleHitsSolid(nextX, player.y, PLAYER.radius, passDoor, solid)) player.x = nextX;
-    const nextY = player.y + dy;
-    if (!this.world.circleHitsSolid(player.x, nextY, PLAYER.radius, passDoor, solid)) player.y = nextY;
-    player.x = Math.max(0.4, Math.min(this.world.cols - 0.4, player.x));
-    player.y = Math.max(0.4, Math.min(this.world.rows - 0.4, player.y));
+    tryMoveActor(this, player, dx, dy, PLAYER.radius);
+  }
+
+  /**
+   * Safety pass: nobody may be inside geometry and no survivor may be sealed
+   * outside its own room. A building placed under a survivor, or a door that was
+   * repaired/upgraded shut around one, is resolved here instead of leaving an
+   * actor stuck or locked out for the rest of the night.
+   */
+  private placeSurvivorsInBounds(): void {
+    for (const player of this.players) {
+      if (!player.alive) continue;
+      unstickActor(this, player, BODY_RADIUS);
+      keepSurvivorInside(this, player);
+    }
   }
 
   /** Seconds left before dawn, never negative. */

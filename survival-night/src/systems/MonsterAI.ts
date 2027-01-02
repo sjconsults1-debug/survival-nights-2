@@ -10,6 +10,7 @@ import type { Player } from '../entities/Player';
 import type { MatchContext } from '../game/types';
 import type { Cell } from '../game/World';
 import { castCurse, strikeDoor, strikePlayer } from './CombatSystem';
+import { solidObjectAt, unstickActor } from './Collision';
 
 const ATTACK_REACH = 1.35;
 /** Seconds of zero progress before the hunter re-forms at the portal. */
@@ -198,8 +199,17 @@ export function tickMonster(ctx: MatchContext, dt: number, rng: () => number = M
     }
 
     case 'attackingPlayer': {
+      const reach = Math.hypot(monster.x - current.x, monster.y - current.y);
+      // Never land a blow from across the room: if the survivor got away, chase
+      // instead of hitting them through furniture.
+      if (reach > ATTACK_REACH * 1.6) {
+        monster.state = 'breaching';
+        monster.path = [];
+        monster.attackTimer = Math.max(monster.attackTimer, 0.4);
+        break;
+      }
       monster.attackTimer -= dt;
-      if (monster.attackTimer <= 0) {
+      if (monster.attackTimer <= 0 && reach <= ATTACK_REACH) {
         monster.attackTimer = attackInterval(current, monster);
         const dead = strikePlayer(ctx, current);
         if (dead) {
@@ -340,7 +350,9 @@ export function planRoute(
     if (!owner.door.alive) return true;
     return allowOwnDoor && monster.targetIndex === owner.index;
   };
-  const path = ctx.world.findPath(from, goal, passDoor);
+  // Furniture is solid for the hunter too; it walks around a tower instead of
+  // clipping through it (and the stuck watchdog covers a truly sealed room).
+  const path = ctx.world.findPath(from, goal, passDoor, (cell) => solidObjectAt(ctx, cell));
   if (!path) return false;
   monster.path = path;
   return true;
@@ -355,6 +367,13 @@ function walk(
 ): void {
   if (monster.path.length === 0) return;
   const next = monster.path[0];
+  // The hunter only ever walks on floor. A stale route (a door rebuilt, geometry
+  // changed) is dropped instead of letting it clip through masonry.
+  if (!ctx.world.isFloor(next.x, next.y)) {
+    monster.path = [];
+    monster.pathCooldown = 0;
+    return;
+  }
   if (ctx.world.isDoorCell(next.x, next.y) && doorClosedAt(ctx, next)) {
     // The survivor repaired the door while the hunter was inside: drop the
     // route and let the hunting/breaching logic pick a new one.
@@ -380,8 +399,25 @@ function walk(
   if (Math.abs(dx) > Math.abs(dy)) monster.facing = dx > 0 ? 'right' : 'left';
   else monster.facing = dy > 0 ? 'down' : 'up';
   if (step >= distance - 0.001) monster.path.shift();
+  // Furniture is solid for the hunter too: it may path past a turret but it is
+  // never left standing inside one.
+  const body = { x: monster.x, y: monster.y, roomId: ownerRoomId(ctx, monster) };
+  if (unstickActor(ctx, body, 0.4)) {
+    monster.x = body.x;
+    monster.y = body.y;
+    monster.path = [];
+  }
   void target;
-  void ctx;
+}
+
+/** Room id used when the hunter has to be nudged out of furniture. */
+function ownerRoomId(ctx: MatchContext, monster: DreamHunter): number {
+  const cell = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
+  const room = ctx.world.roomOf(cell.x, cell.y);
+  if (room) return room.id;
+  const doorRoom = ctx.world.roomByDoorCell(cell.x, cell.y);
+  if (doorRoom) return doorRoom.id;
+  return ctx.players[monster.targetIndex ?? 0]?.roomId ?? 0;
 }
 
 export function pickTarget(ctx: MatchContext, monster: DreamHunter, rng: () => number = Math.random): void {
