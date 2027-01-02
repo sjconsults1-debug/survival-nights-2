@@ -13,6 +13,7 @@ import { BOT_STATE_ORDER, type BotState } from '../src/game/botTypes';
 import { botReport } from '../src/systems/BotBrain';
 import { placeBuilding } from '../src/systems/BuildingSystem';
 import { canStandAt, cellOf, doorOpenAt, isAtCell, solidObjectAt } from '../src/systems/Collision';
+import { Enemy } from '../src/entities/Enemy';
 
 const STEP = 1 / 20;
 
@@ -22,8 +23,25 @@ function advance(match: Match, seconds: number, input = { x: 0, y: 0 }): void {
 
 function quietMatch(difficulty: 'easy' | 'medium' | 'hard' | 'expert' = 'medium'): Match {
   const match = new Match({ rng: () => 0.5, difficulty });
-  match.monster.spawnTimer = 100_000;
+  match.waves.halted = true;
   return match;
+}
+
+/** Park one enemy at an exact position, hunting a specific survivor. */
+function threaten(
+  match: Match,
+  targetIndex: number,
+  x: number,
+  y: number,
+  state: 'hunting' | 'attackingDoor' | 'attackingPlayer' | 'breaching' = 'hunting',
+  id: 'walker' | 'brute' = 'walker',
+) {
+  const enemy = new Enemy({ id, night: match.night, x, y });
+  enemy.state = state;
+  enemy.spawnTimer = 0;
+  enemy.targetIndex = targetIndex;
+  match.enemies.push(enemy);
+  return enemy;
 }
 
 const bots = (match: Match) => match.players.filter((player) => player.isBot);
@@ -158,17 +176,13 @@ describe('decisions', () => {
     expect(canStandAt(match, building.cell.x + 0.5, building.cell.y + 0.5, BOT.radius)).toBe(false);
   });
 
-  it('walks to the doorway and repairs the door when the hunter arrives', () => {
+  it('walks to the doorway and repairs the door when the horde arrives', () => {
     const match = quietMatch();
     const human = match.human;
     const bot = bots(match)[0];
-    // The hunter is parked outside this bot's door and hammers it.
-    match.monster.spawn();
-    match.monster.state = 'attackingDoor';
-    match.monster.targetIndex = bot.index;
+    // A walker is parked outside this bot's door and hammers it.
     const anchor = match.world.roomById(bot.roomId).doorAnchor;
-    match.monster.x = anchor.x + 0.5;
-    match.monster.y = anchor.y + 0.5;
+    threaten(match, bot.index, anchor.x + 0.5, anchor.y + 0.5, 'attackingDoor');
     bot.door.hp = bot.door.maxHp * 0.4;
 
     const seen = runUntil(match, 12, () => bot.bot.state === 'REPAIR_DOOR' || bot.repairRemaining > 0);
@@ -178,20 +192,14 @@ describe('decisions', () => {
     void human;
   });
 
-  it('holds the far side of the room when the hunter is inside', () => {
+  it('holds the far side of the room when the horde is inside', () => {
     const match = quietMatch();
     const bot = bots(match)[0];
     const room = match.world.roomById(bot.roomId);
     bot.gold = 5000;
-    bot.buildings.push(); // no-op to keep the panel state simple
-    // Break the door and stand the hunter inside the room.
+    // Break the door and stand a walker inside the room.
     bot.door.hp = 0;
-    match.monster.spawn();
-    match.monster.state = 'breaching';
-    match.monster.targetIndex = bot.index;
-    match.monster.x = room.doorAnchor.x + 0.5;
-    match.monster.y = room.rect.y + room.rect.h - 0.5;
-    match.monster.hp = match.monster.maxHp;
+    threaten(match, bot.index, room.doorAnchor.x + 0.5, room.rect.y + room.rect.h - 0.5, 'breaching');
 
     const seen = runUntil(match, 12, () => bot.bot.state === 'DEFEND_ROOM' || bot.bot.state === 'ESCAPE_DANGER');
     expect(seen).not.toBeNull();
@@ -200,18 +208,14 @@ describe('decisions', () => {
     if (goal) expect(Math.hypot(goal.x - room.doorAnchor.x, goal.y - room.doorAnchor.y)).toBeGreaterThan(1);
   });
 
-  it('runs for the far corner when it is hurt and the hunter is in the room', () => {
+  it('runs for the far corner when it is hurt and the horde is in the room', () => {
     const match = quietMatch();
     const bot = bots(match)[0];
     const room = match.world.roomById(bot.roomId);
     bot.door.hp = 0;
     bot.health = PLAYER.hp * 0.2;
-    match.monster.spawn();
-    match.monster.state = 'attackingPlayer';
-    match.monster.targetIndex = bot.index;
-    match.monster.attackTimer = 6;
-    match.monster.x = room.rect.x + 1.5;
-    match.monster.y = room.rect.y + 1.5;
+    const enemy = threaten(match, bot.index, room.rect.x + 1.5, room.rect.y + 1.5, 'attackingPlayer');
+    enemy.attackTimer = 6;
 
     const seen = runUntil(match, 10, () => bot.bot.state === 'ESCAPE_DANGER');
     expect(seen).not.toBeNull();
@@ -266,13 +270,14 @@ describe('independence', () => {
     const target = list[2];
     target.door.hp = 0;
     target.health = PLAYER.hp * 0.15;
-    match.monster.spawn();
-    match.monster.state = 'attackingPlayer';
-    match.monster.targetIndex = target.index;
-    match.monster.attackTimer = 6;
     const room = match.world.roomById(target.roomId);
-    match.monster.x = room.rect.x + 1.5;
-    match.monster.y = room.rect.y + 1.5;
+    const enemy = threaten(match, target.index, room.rect.x + 1.5, room.rect.y + 1.5, 'attackingPlayer');
+    enemy.attackTimer = 6;
+    // Hold the attacker still and keep it alive: this test is about the bot's
+    // plan, not a DPS race against its own station.
+    enemy.stunTimer = 30;
+    enemy.maxHp = 1_000_000;
+    enemy.hp = 1_000_000;
 
     advance(match, 3);
     expect(['ESCAPE_DANGER', 'DEFEND_ROOM']).toContain(target.bot.state);

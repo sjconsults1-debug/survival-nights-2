@@ -142,7 +142,7 @@ describe('game boot', () => {
     expect(handle.match.human.x).toBeGreaterThan(startX);
   });
 
-  it('opens the build panel when a tile in the room is tapped', () => {
+  it('opens the build panel on right-click and walks on left-click', () => {
     vi.useFakeTimers();
     (document.getElementById('btn-ready') as HTMLButtonElement).click();
     vi.advanceTimersByTime(3_000);
@@ -152,7 +152,9 @@ describe('game boot', () => {
     const handle = window.survivalNight;
     expect(handle).toBeDefined();
     const human = handle!.match.human;
-    handle!.handleTileClick(Math.floor(human.x), Math.floor(human.y));
+    // Right-click on the survivor's own floor opens the build menu…
+    handle!.handleTileClick(Math.floor(human.x), Math.floor(human.y), 2);
+    // …while a left-click plots a walk route instead of building.
     const panel = document.getElementById('panel-build');
     if (panel) {
       expect(panel.classList.contains('hidden')).toBe(false);

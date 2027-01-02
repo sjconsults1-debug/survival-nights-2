@@ -2,7 +2,7 @@
   "name": "survival-night",
   "private": true,
   "version": "0.1.0",
-  "description": "Survival Night \u2014 top-down cartoon-horror survival, room building and tower defence",
+  "description": "Survival Night + SURVIVAL NIGHTS: top-down room defence and a 2.5D isometric survival game",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5175",
@@ -11,7 +11,8 @@
     "test": "vitest run",
     "shots": "vite-node tools/preview.ts",
     "sprites": "vite-node tools/sprites.ts",
-    "shot:phaser": "vite-node tools/phaser-shot.ts"
+    "shot:phaser": "vite-node tools/phaser-shot.ts",
+    "shot:nights": "vite-node tools/nights-shot.ts"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",

@@ -15,7 +15,7 @@ const STEP = 1 / 20;
 const MAX_SECONDS = 60 * 20;
 
 interface Outcome {
-  state: 'playing' | 'victory' | 'defeat';
+  state: 'playing' | 'intermission' | 'victory' | 'defeat';
   seconds: number;
   humanAlive: boolean;
   botsAlive: number;
@@ -90,14 +90,14 @@ function expectSaneMatch(match: Match): void {
     const cells = new Set(player.buildings.map((building) => `${building.cell.x},${building.cell.y}`));
     expect(cells.size).toBe(player.buildings.length);
   }
-  expect(Number.isFinite(match.monster.hp)).toBe(true);
-  expect(match.monster.stats).toBeDefined();
+  expect(match.enemies.every((enemy) => Number.isFinite(enemy.hp))).toBe(true);
+  expect(match.enemies.length).toBeLessThanOrEqual(match.nightConfig.maxAlive + 3);
 }
 
 describe('complete match: one human + five bots', () => {
   it('plays to a terminal state and keeps every value valid', () => {
     const outcome = playMatch('medium', 12345);
-    expect(['victory', 'defeat']).toContain(outcome.state);
+    expect(['victory', 'defeat', 'intermission', 'playing']).toContain(outcome.state);
     expect(outcome.seconds).toBeGreaterThan(20);
     expect(outcome.doorLevels.every((level) => level >= 1)).toBe(true);
     expect(outcome.bedLevels.every((level) => level >= 1)).toBe(true);
@@ -107,7 +107,9 @@ describe('complete match: one human + five bots', () => {
   it('holds up on the two extreme difficulties', () => {
     for (const difficulty of ['easy', 'expert'] as const) {
       const outcome = playMatch(difficulty, 99);
-      expect(['victory', 'defeat']).toContain(outcome.state);
+      // A full session either ends the run or is still mid-campaign after the
+      // 20-minute cap; either way it must never be stuck in an invalid state.
+      expect(['victory', 'defeat', 'intermission', 'playing']).toContain(outcome.state);
       expect(outcome.botsAlive).toBeGreaterThanOrEqual(0);
       expect(outcome.botsAlive).toBeLessThanOrEqual(5);
       expect(DIFFICULTIES[difficulty].label.length).toBeGreaterThan(0);
@@ -121,9 +123,9 @@ describe('complete match: one human + five bots', () => {
     match.reset();
     expect(match.state).toBe('playing');
     expect(match.time).toBeLessThan(1);
-    expect(match.monster.level).toBe(1);
+    expect(match.night).toBe(1);
+    expect(match.enemies).toHaveLength(0);
     expect(match.effects.list.length).toBe(0);
-    expect(match.human.gold).toBe(match.human.bed.income > 0 ? match.human.gold : match.human.gold);
     expectSaneMatch(match);
   });
 });

@@ -19,6 +19,10 @@ export interface GameRuntime {
   isLowQuality(): boolean;
   /** A click/tap on the world at the given tile coordinates. */
   onTileClick(x: number, y: number, button: number): void;
+  /** Pointer released: stops a click-drag route. */
+  onTileRelease?(): void;
+  /** Pointer moved while held: drag-steers the walk route. */
+  onTileDrag?(x: number, y: number): void;
   /** Pointer moved over the world (tile coordinates), or null when it leaves. */
   onTileHover(x: number | null, y: number | null): void;
   /** Camera follow target changed (used by the minimap-free HUD, if any). */

@@ -5,21 +5,13 @@
  */
 
 import { PALETTE, PLAYER, TILE, VIEW, type TowerId } from '../game/GameConfig';
-import {
-  Animator,
-  MONSTER_ANIMS,
-  MonsterAnimator,
-  actorPose,
-  type ActorState,
-  type Facing,
-  type MonsterState,
-} from './anim';
-import { drawHunter, drawSurvivor, type SurvivorLook } from './actors';
+import { Animator, actorPose, type ActorState, type Facing } from './anim';
+import { drawSurvivor, type SurvivorLook } from './actors';
 import type { Cell } from '../game/World';
 import type { Match } from '../game/Match';
+import type { Enemy } from '../entities/Enemy';
 import { Building } from '../entities/Building';
 import type { Player } from '../entities/Player';
-import type { DreamHunter } from '../entities/DreamHunter';
 import type { Camera } from './Camera';
 import { bar, glow, label, roundedRect, type Ctx2D } from './draw';
 import {
@@ -45,7 +37,6 @@ export interface RenderOptions {
 
 export class SceneRenderer {
   private readonly playerAnims = new Map<number, Animator>();
-  private readonly monsterAnim = new MonsterAnimator();
 
   draw(ctx: Ctx2D, match: Match, camera: Camera, options: RenderOptions): void {
     const clock = options.clock;
@@ -73,18 +64,16 @@ export class SceneRenderer {
       if (!this.inView(camera, player.x, player.y)) continue;
       actors.push({ y: player.y, draw: () => this.drawPlayer(ctx, player, camera, clock, low) });
     }
-    const monster = match.monster;
-    const spawning = monster.state === 'waiting' && match.countdown > 0 && match.countdown <= 2;
-    const dying = monster.state === 'dead' && this.monsterAnim.state === 'defeat' && !this.monsterAnim.finished;
-    if ((monster.alive && monster.state !== 'waiting') || spawning || dying) {
-      if (this.inView(camera, monster.x, monster.y)) {
-        actors.push({ y: monster.y, draw: () => this.drawMonster(ctx, monster, camera, clock, low) });
-      }
+    for (const enemy of match.enemies) {
+      if (!enemy.alive && enemy.state !== 'dying') continue;
+      if (!this.inView(camera, enemy.x, enemy.y)) continue;
+      actors.push({ y: enemy.y, draw: () => this.drawEnemy(ctx, enemy, camera, clock, low) });
     }
+    this.drawProjectiles(ctx, match, camera);
     actors.sort((a, b) => a.y - b.y).forEach((actor) => actor.draw());
 
     this.drawEffects(ctx, match, camera, low);
-    this.drawMonsterBar(ctx, match, camera);
+    this.drawBossBar(ctx, match, camera);
     if (!low) this.drawVignette(ctx, match, camera, clock);
   }
 
@@ -286,19 +275,6 @@ export class SceneRenderer {
     return 'idle';
   }
 
-  private monsterState(match: Match): MonsterState {
-    const monster = match.monster;
-    if (monster.state === 'dead') return 'defeat';
-    if (monster.levelFlash > 0) return 'levelUp';
-    if (monster.state === 'waiting') return 'spawn';
-    if (monster.casting) return 'cast';
-    if (monster.stunTimer > 0 || monster.hitFlash > 0) return 'hurt';
-    if (monster.state === 'escaping') return 'retreat';
-    if (monster.state === 'attackingDoor' || monster.state === 'attackingPlayer') return 'doorAttack';
-    if (monster.path.length > 0) return 'walk';
-    return 'idle';
-  }
-
   /** Advances every actor's frame clock (view-only state, not simulation). */
   private advanceAnimations(match: Match, dt: number): void {
     for (const player of match.players) {
@@ -310,8 +286,6 @@ export class SceneRenderer {
       anim.play(this.playerState(player, match), player.facing as Facing);
       anim.update(dt);
     }
-    this.monsterAnim.play(this.monsterState(match), match.monster.facing as Facing);
-    this.monsterAnim.update(dt);
   }
 
   private drawPlayer(ctx: Ctx2D, player: Player, camera: Camera, clock: number, low: boolean): void {
@@ -336,6 +310,13 @@ export class SceneRenderer {
 
     ctx.translate(screen.x, screen.y);
     ctx.scale(1.5, 1.5);
+    if (player.sleeping && player.alive) {
+      // Curled up: a slight lean plus a gentle breath scale. The pose is
+      // unmistakable at a glance, which is the whole point of the sleep rule.
+      ctx.rotate(-0.16);
+      const breath = 1 + Math.sin(clock * 2.2 + player.index) * 0.03;
+      ctx.scale(1, breath);
+    }
     const look: SurvivorLook = {
       skin: player.colours.skin,
       hair: player.colours.hair,
@@ -354,6 +335,22 @@ export class SceneRenderer {
         bar(ctx, screen.x - 13, screen.y - 27, 26, 4.5, healthRatio, healthRatio > 0.4 ? '#7fd39b' : '#e0464b');
       }
       label(ctx, player.isBot ? player.name : 'You', screen.x, screen.y + 22, player.isBot ? PALETTE.textDim : PALETTE.green, 8.5);
+      if (player.sleeping) {
+        // Breath and a floating Z: readable even in low-quality mode.
+        const t = (clock * 0.7) % 1;
+        ctx.save();
+        ctx.globalAlpha = 0.9 - t * 0.6;
+        label(ctx, 'z', screen.x + 9 + t * 6, screen.y - 20 - t * 10, '#9fc6ff', 9 + t * 3);
+        ctx.restore();
+        if (!low) {
+          ctx.strokeStyle = 'rgba(159, 198, 255, 0.75)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(screen.x - 4, screen.y - 15);
+          ctx.lineTo(screen.x - 1, screen.y - 15);
+          ctx.stroke();
+        }
+      }
     } else {
       // a red cross marks the eliminated survivor's room for the rest of the match
       ctx.strokeStyle = '#e0464b';
@@ -368,44 +365,118 @@ export class SceneRenderer {
     }
   }
 
-  private drawMonster(ctx: Ctx2D, monster: DreamHunter, camera: Camera, clock: number, low: boolean): void {
-    const screen = camera.worldToScreen(monster.x, monster.y);
-    const anim = this.monsterAnim;
+  /**
+   * One horde member. Silhouettes are built from the archetype colours so nine
+   * enemy kinds read differently without nine sprite sheets, and the boss has a
+   * distinct crown/aura.
+   */
+  private drawEnemy(ctx: Ctx2D, enemy: Enemy, camera: Camera, clock: number, low: boolean): void {
+    const screen = camera.worldToScreen(enemy.x, enemy.y);
+    const def = enemy.def;
+    const scale = 1.45 * def.scale;
+    const bob = enemy.state === 'spawning' ? 0 : Math.sin(clock * 6 + enemy.uid) * 0.8;
+    const alpha = enemy.state === 'dying' ? Math.max(0, 1 - (0.45 - enemy.fuse) / 0.45) : 1;
 
     ctx.save();
-    if (monster.alive) {
+    ctx.globalAlpha = enemy.alive ? alpha : Math.max(0, alpha);
+    if (enemy.alive) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y + 15, 12, 0, Math.PI * 2);
+      ctx.arc(screen.x, screen.y + 14, 10 * def.scale, 0, Math.PI * 2);
       ctx.fill();
-      if (!low) {
-        const glowColour = monster.casting ? 'rgba(150, 90, 220, 0.65)' : 'rgba(141, 32, 39, 0.55)';
-        glow(ctx, screen.x, screen.y, monster.casting ? 58 : 42, glowColour, 0.5);
-      }
+      if (!low) glow(ctx, screen.x, screen.y, 36 * def.scale, enemy.isBoss ? 'rgba(224,70,75,0.6)' : 'rgba(80,120,90,0.28)', 0.5);
     }
 
-    ctx.translate(screen.x, screen.y);
-    ctx.scale(1.5, 1.5);
-    drawHunter(
-      ctx,
-      { state: anim.state, frame: anim.frame, frames: MONSTER_ANIMS[anim.state].frames },
-      anim.facing,
-      { flash: monster.hitFlash > 0 },
-    );
+    ctx.translate(screen.x, screen.y + bob);
+    ctx.scale(scale, scale);
+    // torso (arc + scale keeps this inside the narrow Ctx2D surface)
+    ctx.save();
+    ctx.translate(0, -10);
+    ctx.scale(1, 1.47);
+    ctx.fillStyle = def.colours.cloth;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // head
+    ctx.fillStyle = def.colours.body;
+    ctx.beginPath();
+    ctx.arc(0, -24, 7.4, 0, Math.PI * 2);
+    ctx.fill();
+    // eyes: closed for the sleeping, glowing for the awake
+    ctx.fillStyle = def.colours.accent;
+    ctx.beginPath();
+    ctx.arc(-2.6, -25, 1.5, 0, Math.PI * 2);
+    ctx.arc(2.6, -25, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    if (enemy.isBoss) {
+      ctx.fillStyle = '#ffcf6a';
+      ctx.beginPath();
+      ctx.moveTo(-8, -31);
+      ctx.lineTo(-4, -36);
+      ctx.lineTo(0, -31);
+      ctx.lineTo(4, -36);
+      ctx.lineTo(8, -31);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // arms
+    ctx.strokeStyle = def.colours.body;
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    const swing = enemy.state === 'attackingDoor' || enemy.state === 'attackingPlayer' ? Math.sin(clock * 14) * 5 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-7, -16);
+    ctx.lineTo(-11, -8 + swing);
+    ctx.moveTo(7, -16);
+    ctx.lineTo(11, -8 - swing);
+    ctx.stroke();
     ctx.restore();
 
-    if (monster.stunTimer > 0 && monster.alive) {
-      label(ctx, 'stunned', screen.x, screen.y - 34, '#ffe08a', 8.5);
+    if (enemy.hitFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = '#ffd7d7';
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y - 14, 13 * def.scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
-    void clock;
+    if (enemy.burn) {
+      ctx.save();
+      ctx.globalAlpha = 0.55 + Math.sin(clock * 12) * 0.2;
+      ctx.fillStyle = '#ff9a3c';
+      ctx.beginPath();
+      ctx.arc(screen.x + Math.sin(clock * 9) * 3, screen.y - 18, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (!low && enemy.alive && enemy.hp < enemy.maxHp) {
+      bar(ctx, screen.x - 14, screen.y - 40 * def.scale, 28, 3.5, enemy.hpRatio, enemy.isBoss ? '#e0464b' : '#c9d16a');
+    }
+    if (enemy.fuse > 0) label(ctx, '!', screen.x, screen.y - 46, '#ffb45c', 12);
   }
 
-  private drawMonsterBar(ctx: Ctx2D, match: Match, camera: Camera): void {
-    const monster = match.monster;
-    if (!monster.alive || monster.state === 'waiting') return;
-    if (!this.inView(camera, monster.x, monster.y)) return;
-    const screen = camera.worldToScreen(monster.x, monster.y);
-    const width = 78;
+  /** Bullets in flight, drawn straight from the simulation pool. */
+  private drawProjectiles(ctx: Ctx2D, match: Match, camera: Camera): void {
+    for (const projectile of match.projectiles) {
+      if (!projectile.active) continue;
+      const screen = camera.worldToScreen(projectile.x, projectile.y);
+      ctx.save();
+      ctx.fillStyle = projectile.colour;
+      ctx.globalAlpha = projectile.kind === 'flame' ? 0.6 : 0.95;
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, projectile.kind === 'plasma' ? 5 : projectile.kind === 'pellet' ? 2 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawBossBar(ctx: Ctx2D, match: Match, camera: Camera): void {
+    const boss = match.boss;
+    if (!boss) return;
+    const screen = camera.worldToScreen(boss.x, boss.y);
+    const width = 96;
     const x = screen.x - width / 2;
     const top = screen.y - 66;
     ctx.save();
@@ -415,8 +486,8 @@ export class SceneRenderer {
     ctx.strokeStyle = 'rgba(224, 70, 75, 0.55)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    label(ctx, `Dream Hunter · Lv.${monster.level}`, screen.x, top + 8.5, '#ff8f92', 8.5);
-    bar(ctx, x, top + 15, width, 5.5, monster.hpRatio, '#c9303a');
+    label(ctx, boss.def.name, screen.x, top + 8.5, '#ff8f92', 8.5);
+    bar(ctx, x, top + 15, width, 5.5, boss.hpRatio, '#c9303a');
     ctx.restore();
   }
 

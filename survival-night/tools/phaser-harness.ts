@@ -13,7 +13,7 @@ import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 const VIEW_WIDTH = 420;
 const VIEW_HEIGHT = 760;
 
-interface NapiCanvasElement extends HTMLCanvasElement {
+export interface NapiCanvasElement extends HTMLCanvasElement {
   __napi?: { canvas: Canvas; ctx: SKRSContext2D };
 }
 
@@ -22,6 +22,8 @@ export interface RenderOptions {
   seconds?: number;
   /** Difficulty for the five bots. */
   difficulty?: 'easy' | 'medium' | 'hard' | 'expert';
+  /** Stage the board before the capture (spawn a horde, build stations...). */
+  setup?: (match: import('../src/game/Match').Match) => void;
 }
 
 export interface RenderResult {
@@ -34,12 +36,12 @@ export interface RenderResult {
   torches: number;
   fx: { spawned: number; created: number; released: number; pooled: number };
   matchTime: number;
-  monsterState: string;
+  enemies: number;
   players: number;
   destroy: () => void;
 }
 
-function installDom(): { dom: JSDOM; contexts: Map<HTMLCanvasElement, Canvas> } {
+export function installDom(): { dom: JSDOM; contexts: Map<HTMLCanvasElement, Canvas> } {
   const virtualConsole = new VirtualConsole();
   // jsdom has no window manager; Phaser's visibility handler calls focus().
   virtualConsole.on('jsdomError', () => undefined);
@@ -208,6 +210,7 @@ export async function renderGameFrame(options: RenderOptions = {}): Promise<Rend
 
   const match = new Match({ difficulty: options.difficulty ?? 'medium' });
   match.reset();
+  options.setup?.(match);
 
   let ready = false;
   const errors: unknown[] = [];
@@ -296,7 +299,7 @@ export async function renderGameFrame(options: RenderOptions = {}): Promise<Rend
       pooled: counts?.pooled ?? 0,
     },
     matchTime: match.time,
-    monsterState: match.monster.state,
+    enemies: match.enemies.length,
     players: match.players.length,
     destroy: () => {
       game.destroy(true);

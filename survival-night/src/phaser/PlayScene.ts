@@ -9,7 +9,6 @@ import { animKey, HUNTER_SHEET_KEY, rowForActorState, rowForHunterState, survivo
 import {
   shouldSnap,
   smoothTo,
-  hunterAnimState,
   locomotionTimeScale,
   survivorAnimState,
 } from './anim-state';
@@ -30,8 +29,8 @@ const DEPTH_DECOR = 5;
 const DEPTH_OBJECT_BASE = 100;
 const DEPTH_OVERLAY = 9000;
 
-/** How close the hunter has to be before a survivor swaps from walk to run. */
-const DANGER_TILES = 3.5;
+/** Distance used by the legacy danger probe; kept for the survivor run pose. */
+export const DANGER_TILES = 3.5;
 /** Reference speeds the locomotion animations were drawn for (tiles/second). */
 const WALK_REFERENCE = 4.2;
 const HUNTER_WALK_REFERENCE = 2.6;
@@ -80,12 +79,14 @@ export class PlayScene extends Phaser.Scene {
   private readonly actorAnims = new Map<number, string>();
   /** Smoothed render position per actor (the sim runs at a fixed 20 Hz). */
   private readonly renderPos = new Map<number, { x: number; y: number }>();
-  private hunterPos = { x: 0, y: 0 };
+  private dragging = false;
+  private enemySprites = new Map<number, Phaser.GameObjects.Sprite>();
+  private enemyPos = new Map<number, { x: number; y: number }>();
   private readonly nameLabels = new Map<number, Phaser.GameObjects.Text>();
   private readonly torches: { image: Phaser.GameObjects.Image; phase: number }[] = [];
-  private hunter?: Phaser.GameObjects.Sprite;
-  private hunterAura?: Phaser.GameObjects.Image;
-  private hunterAnim = '';
+  private enemyAnims = new Map<number, string>();
+  private sleepMarks = new Map<number, Phaser.GameObjects.Text>();
+  private projectileGfx?: Phaser.GameObjects.Graphics;
   private hoverRect?: Phaser.GameObjects.Rectangle;
   private selectRect?: Phaser.GameObjects.Rectangle;
 
@@ -142,12 +143,19 @@ export class PlayScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       const tile = this.tileAt(pointer.worldX, pointer.worldY);
+      this.dragging = !pointer.rightButtonDown();
       this.runtime.onTileClick(tile.x, tile.y, pointer.rightButtonDown() ? 2 : 0);
     });
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       const tile = this.tileAt(pointer.worldX, pointer.worldY);
       this.runtime.onTileHover(tile.x, tile.y);
       this.moveRect(this.hoverRect, tile.x, tile.y, true);
+      // Drag steering: the runtime throttles route requests to ~10/s.
+      if (this.dragging && pointer.isDown) this.runtime.onTileDrag?.(tile.x, tile.y);
+    });
+    this.input.on('pointerup', () => {
+      this.dragging = false;
+      this.runtime.onTileRelease?.();
     });
     this.input.on('pointerout', () => {
       this.runtime.onTileHover(null, null);
@@ -199,18 +207,20 @@ export class PlayScene extends Phaser.Scene {
         .setOrigin(0.5, 0)
         .setDepth(DEPTH_OVERLAY - 2);
       this.nameLabels.set(player.index, label);
+
+      const zzz = this.add
+        .text(player.x * TILE + 10, player.y * TILE - 26, 'z', {
+          fontFamily: '"Inter", "Segoe UI", system-ui, sans-serif',
+          fontSize: '12px',
+          color: '#9fc6ff',
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(DEPTH_OVERLAY)
+        .setVisible(false);
+      this.sleepMarks.set(player.index, zzz);
     }
 
-    this.hunterAura = this.add
-      .image(0, 0, 'glow')
-      .setAlpha(0)
-      .setScale(1.1)
-      .setDepth(DEPTH_OBJECT_BASE - 1);
-
-    this.hunter = this.add
-      .sprite(this.match.monster.x * TILE, this.match.monster.y * TILE, HUNTER_SHEET_KEY, 0)
-      .setOrigin(0.5, 0.86)
-      .setVisible(false);
+    this.projectileGfx = this.add.graphics().setDepth(DEPTH_OVERLAY - 3);
   }
 
   private createDoorsAndBeds(): void {
@@ -270,7 +280,7 @@ export class PlayScene extends Phaser.Scene {
 
     if (this.runtime.isLowQuality() !== this.lastQuality) {
       this.lastQuality = this.runtime.isLowQuality();
-      this.hunterAura?.setVisible(!this.lastQuality);
+      void 0;
       for (const torch of this.torches) torch.image.setVisible(!this.lastQuality);
       // the mansion texture bakes glows and cobwebs, so re-bake it when the
       // player switches quality in the options panel
@@ -284,7 +294,8 @@ export class PlayScene extends Phaser.Scene {
     this.syncPlayers(dt);
     this.syncDoors(dt);
     this.syncBuildings();
-    this.syncHunter(dt);
+    this.syncEnemies(dt);
+    this.syncProjectiles();
     this.syncEffects(dt);
   }
 
@@ -314,7 +325,7 @@ export class PlayScene extends Phaser.Scene {
       sprite.setPosition(next.x, next.y);
       sprite.setDepth(DEPTH_OBJECT_BASE + player.y * TILE);
 
-      const cornered = this.hunterInRoom(player);
+      const cornered = this.enemyInRoom(player);
       // Face the way the sprite is actually travelling, so a moving actor is
       // never seen walking sideways.
       const drift = { x: target.x - shown.x, y: target.y - shown.y };
@@ -350,6 +361,27 @@ export class PlayScene extends Phaser.Scene {
         sprite.setTintFill(0xffd2d4);
       } else {
         sprite.clearTint();
+      }
+
+      // Sleep pose: curled lean + slow breath, plus a floating Z. Purely view
+      // state — the simulation decides `player.sleeping`.
+      if (player.sleeping && player.alive) {
+        const breath = Math.sin(this.time.now / 900 + player.index) * 0.02;
+        sprite.setAngle(-9);
+        sprite.setScale(1, 0.96 + breath);
+      } else {
+        sprite.setAngle(0);
+        sprite.setScale(1, 1);
+      }
+      const zzz = this.sleepMarks.get(player.index);
+      if (zzz) {
+        zzz.setVisible(player.sleeping && player.alive);
+        if (player.sleeping && player.alive) {
+          const phase = (this.time.now / 1400 + player.index * 0.3) % 1;
+          zzz.setPosition(next.x + 10 + phase * 5, next.y - 24 - phase * 10);
+          zzz.setAlpha(0.95 - phase * 0.65);
+          zzz.setDepth(DEPTH_OBJECT_BASE + player.y * TILE + 1);
+        }
       }
 
       const bed = this.bedSprites.get(player.index);
@@ -468,100 +500,81 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private syncHunter(dt: number): void {
-    const monster = this.match.monster;
-    const sprite = this.hunter;
-    if (!sprite) return;
-    const spawning = monster.state === 'waiting' && this.match.countdown > 0 && this.match.countdown <= 2;
-    const dying = monster.state === 'dead';
-    const visible = (monster.alive && monster.state !== 'waiting') || spawning || dying;
-    sprite.setVisible(visible);
-    if (!visible) {
-      this.hunterAura?.setAlpha(0);
-      return;
+  /**
+   * The horde: one pooled sprite per live enemy, keyed by `uid`. Positions are
+   * interpolated between simulation steps and the walk cadence follows the
+   * archetype's speed, so a Runner visibly outpaces a Brute.
+   */
+  private syncEnemies(dt: number): void {
+    const seen = new Set<number>();
+    for (const enemy of this.match.enemies) {
+      if (!enemy.alive && enemy.state !== 'dying') continue;
+      seen.add(enemy.uid);
+      let sprite = this.enemySprites.get(enemy.uid);
+      if (!sprite) {
+        sprite = this.add
+          .sprite(enemy.x * TILE, enemy.y * TILE, HUNTER_SHEET_KEY, 0)
+          .setOrigin(0.5, 0.86)
+          .setScale(enemy.def.scale);
+        sprite.setTint(Phaser.Display.Color.HexStringToColor(enemy.def.colours.body).color);
+        this.enemySprites.set(enemy.uid, sprite);
+        this.enemyPos.set(enemy.uid, { x: enemy.x * TILE, y: enemy.y * TILE });
+      }
+      const target = { x: enemy.x * TILE, y: enemy.y * TILE };
+      const current = this.enemyPos.get(enemy.uid) ?? target;
+      const next =
+        shouldSnap(current.x, current.y, target.x, target.y)
+          ? target
+          : { x: smoothTo(current.x, target.x, dt), y: smoothTo(current.y, target.y, dt) };
+      this.enemyPos.set(enemy.uid, next);
+      sprite.setPosition(next.x, next.y);
+      sprite.setDepth(DEPTH_OBJECT_BASE + enemy.y * TILE);
+      const moving = enemy.path.length > 0;
+      const attacking = enemy.state === 'attackingDoor' || enemy.state === 'attackingPlayer';
+      const state = attacking ? 'doorAttack' : moving ? 'walk' : 'idle';
+      const facing = enemy.facing >= 0 ? 'right' : 'left';
+      const key = animKey(HUNTER_SHEET_KEY, rowForHunterState(state as never, facing as never));
+      if (this.enemyAnims.get(enemy.uid) !== key) {
+        this.enemyAnims.set(enemy.uid, key);
+        sprite.play(key, true);
+      }
+      sprite.anims.timeScale = Math.max(0.6, Math.min(2.2, enemy.def.speed / HUNTER_WALK_REFERENCE));
+      if (enemy.hitFlash > 0) sprite.setTintFill(0xffd7d7);
+      else sprite.setTint(Phaser.Display.Color.HexStringToColor(enemy.def.colours.body).color);
+      sprite.setAlpha(enemy.state === 'dying' ? Math.max(0, enemy.fuse / 0.45) : 1);
+      sprite.setScale(enemy.def.scale * (enemy.isBoss ? 1.15 : 1));
     }
-
-    const target = { x: monster.x * TILE, y: monster.y * TILE };
-    if (monster.state === 'waiting' || shouldSnap(this.hunterPos.x, this.hunterPos.y, target.x, target.y)) {
-      this.hunterPos = target;
-    } else {
-      this.hunterPos = {
-        x: smoothTo(this.hunterPos.x, target.x, dt),
-        y: smoothTo(this.hunterPos.y, target.y, dt),
-      };
-    }
-    sprite.setPosition(this.hunterPos.x, this.hunterPos.y);
-    sprite.setDepth(DEPTH_OBJECT_BASE + monster.y * TILE);
-    const drift = { x: target.x - this.hunterPos.x, y: target.y - this.hunterPos.y };
-    const hunterFacing =
-      Math.hypot(drift.x, drift.y) > 0.01
-        ? facingFromVector(drift.x, drift.y, monster.facing as Facing)
-        : (monster.facing as Facing);
-
-    const victim = monster.targetIndex !== null ? this.match.players[monster.targetIndex] : null;
-    const distance = victim ? Math.hypot(victim.x - monster.x, victim.y - monster.y) : 99;
-    const anim = hunterAnimState({
-      defeated: dying,
-      spawning,
-      levelUp: monster.levelFlash,
-      casting: monster.casting,
-      hurt: monster.stunTimer > 0 ? 1 : monster.hitFlash,
-      retreating: monster.state === 'escaping',
-      attacking: monster.state === 'attackingDoor' || monster.state === 'attackingPlayer',
-      hasPath: monster.path.length > 0,
-      chasing: distance > DANGER_TILES,
-      facing: hunterFacing,
-    });
-    const key = animKey(HUNTER_SHEET_KEY, rowForHunterState(anim.state, anim.facing));
-
-    // A blow lands exactly when the swing restarts, so the animation and the
-    // damage share a beat instead of drifting apart.
-    const swung = anim.state === 'doorAttack' && this.doorHpDropped();
-    if (this.hunterAnim !== key) {
-      this.hunterAnim = key;
-      sprite.play(key, true);
-    } else if (swung) {
-      sprite.anims.restart();
-    }
-    sprite.anims.timeScale = locomotionTimeScale(anim.state, monster.stats.speed, HUNTER_WALK_REFERENCE);
-
-    if (monster.hitFlash > 0) sprite.setTintFill(0xffd7d7);
-    else sprite.clearTint();
-    if (dying) {
-      const frame = sprite.anims.currentFrame?.index ?? 0;
-      sprite.setAlpha(Math.max(0, 1 - frame / 8));
-    } else {
-      sprite.setAlpha(1);
-    }
-
-    const aura = this.hunterAura;
-    if (aura) {
-      aura.setPosition(monster.x * TILE, monster.y * TILE - 6);
-      aura.setDepth(DEPTH_OBJECT_BASE + monster.y * TILE - 1);
-      const target = monster.casting && !this.runtime.isLowQuality() ? 0.8 : 0;
-      aura.setAlpha(Phaser.Math.Linear(aura.alpha, target, Math.min(1, dt * 8)));
-      aura.setTint(monster.casting ? 0xb98bf0 : 0x8d2027);
-      aura.setScale(0.7 + Math.sin(this.time.now / 160) * 0.05);
+    for (const [uid, sprite] of this.enemySprites) {
+      if (seen.has(uid)) continue;
+      sprite.destroy();
+      this.enemySprites.delete(uid);
+      this.enemyPos.delete(uid);
+      this.enemyAnims.delete(uid);
     }
   }
 
-  /** True when any door lost health since the previous frame (a landed blow). */
-  private doorHpDropped(): boolean {
-    let dropped = false;
-    for (const player of this.match.players) {
-      const previous = this.doorHp.get(player.index) ?? player.door.hp;
-      if (player.door.hp < previous - 0.01) dropped = true;
-      this.doorHp.set(player.index, player.door.hp);
+  /** Bullets in flight, drawn from the simulation projectile pool. */
+  private syncProjectiles(): void {
+    const gfx = this.projectileGfx;
+    if (!gfx) return;
+    gfx.clear();
+    for (const projectile of this.match.projectiles) {
+      if (!projectile.active) continue;
+      const colour = Phaser.Display.Color.HexStringToColor(projectile.colour).color;
+      gfx.fillStyle(colour, 0.95);
+      const size = projectile.kind === 'plasma' ? 5 : projectile.kind === 'pellet' ? 2 : 2.6;
+      gfx.fillCircle(projectile.x * TILE, projectile.y * TILE, size);
     }
-    return dropped;
   }
 
-  private hunterInRoom(player: Player): boolean {
-    const monster = this.match.monster;
-    if (!monster.alive || monster.state === 'waiting') return false;
+  private enemyInRoom(player: Player): boolean {
     const room = this.match.world.roomById(player.roomId);
-    const cell = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
-    return this.match.world.roomOf(cell.x, cell.y)?.id === room.id;
+    for (const enemy of this.match.enemies) {
+      if (!enemy.alive) continue;
+      const cell = { x: Math.floor(enemy.x), y: Math.floor(enemy.y) };
+      if (this.match.world.roomOf(cell.x, cell.y)?.id === room.id) return true;
+    }
+    return false;
   }
 
   // ----------------------------------------------------------------- effects

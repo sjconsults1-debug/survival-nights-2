@@ -1,5 +1,8 @@
-import { TOWERS, type TowerDef, type TowerId, type TowerLevelDef } from '../game/GameConfig';
+import { STATION_IDS, TOWERS, type TowerDef, type TowerId, type TowerLevelDef } from '../game/GameConfig';
+import { WEAPONS, type WeaponId } from '../game/HybridConfig';
 import type { Cell } from '../game/World';
+
+const isWeaponId = (id: TowerId): id is WeaponId => (STATION_IDS as readonly TowerId[]).includes(id);
 
 /**
  * Every placeable object (turret, energy well, workshop bench, tech) is a
@@ -19,6 +22,16 @@ export class Building {
   fireFlash = 0;
   /** Stable 0-1 offset so identical buildings do not pulse in lockstep. */
   readonly seed: number;
+  /** Set when this building is one of the six automatic weapon stations. */
+  readonly weaponId: WeaponId | null;
+  /** Rounds left in the magazine (stations only). */
+  magazine: number;
+  readonly magazineSize: number;
+  /** Seconds of reload left; 0 means the station is ready. */
+  reloadTimer = 0;
+  /** Lifetime counters, surfaced by the station panel. */
+  shots = 0;
+  reloads = 0;
 
   constructor(
     readonly id: number,
@@ -27,6 +40,25 @@ export class Building {
     readonly ownerIndex: number,
   ) {
     this.seed = ((cell.x * 7 + cell.y * 13) % 10) / 10;
+    this.weaponId = isWeaponId(type) ? type : null;
+    this.magazineSize = this.weaponId ? WEAPONS[this.weaponId].magazine : 0;
+    this.magazine = this.magazineSize;
+  }
+
+  /** The weapon this station fires (stations only). */
+  get weapon() {
+    return this.weaponId ? WEAPONS[this.weaponId] : null;
+  }
+
+  /** Reload progress 0-1 for the HUD/indicator. */
+  get reloadProgress(): number {
+    const weapon = this.weapon;
+    if (!weapon || this.reloadTimer <= 0) return 1;
+    return Math.max(0, Math.min(1, 1 - this.reloadTimer / weapon.reload));
+  }
+
+  get isStation(): boolean {
+    return this.weaponId !== null;
   }
 
   get def(): TowerDef {
@@ -67,6 +99,16 @@ export class Building {
 
   get isTurret(): boolean {
     return this.damage > 0 && this.range > 0;
+  }
+
+  upgradeStation(): boolean {
+    if (!this.isStation || this.level >= 5) return false;
+    this.level += 1;
+    this.flash = 0.6;
+    // A fresh magazine rewards the upgrade without skipping the reload rule.
+    this.magazine = this.magazineSize;
+    this.reloadTimer = 0;
+    return true;
   }
 
   upgrade(): boolean {

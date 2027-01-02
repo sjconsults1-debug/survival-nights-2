@@ -5,6 +5,15 @@
  * balance for the web version.
  */
 
+import {
+  MAX_STATION_LEVEL,
+  WEAPONS,
+  stationCooldown,
+  stationDamageMul,
+  stationRangeMul,
+  stationUpgradeCost,
+} from './HybridConfig';
+
 export const TILE = 30;
 export const SIM_STEP = 1 / 20; // fixed simulation update (§19)
 export const VIEW = { width: 420, height: 760 };
@@ -201,6 +210,14 @@ export const DOOR_LEVELS: DoorLevel[] = [
 // ---------------------------------------------------------------------------
 
 export type TowerId =
+  // Automatic weapon stations (hybrid campaign).
+  | 'pistol'
+  | 'smg'
+  | 'shotgun'
+  | 'rifle'
+  | 'flame'
+  | 'plasma'
+  // Legacy support buildings, still valid to place and upgrade.
   | 'ballista'
   | 'cannon'
   | 'moon'
@@ -238,7 +255,7 @@ export interface TowerDef {
   levels: TowerLevelDef[];
 }
 
-export const TOWERS: Record<TowerId, TowerDef> = {
+const BASE_TOWERS: Record<Exclude<TowerId, StationId>, TowerDef> = {
   ballista: {
     id: 'ballista',
     name: 'Ballista',
@@ -360,7 +377,45 @@ export const TOWERS: Record<TowerId, TowerDef> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Weapon stations — six automatic defences from the hybrid brief.
+// The per-level numbers are derived from `HybridConfig` so balance lives in one
+// place: damage ×(1+0.28(L-1)), fire rate ×(1+0.07(L-1)), range ×(1+0.04(L-1)).
+// ---------------------------------------------------------------------------
+
+export const STATION_IDS = ['pistol', 'smg', 'shotgun', 'rifle', 'flame', 'plasma'] as const;
+
+export type StationId = (typeof STATION_IDS)[number];
+
+const stationTowers = {} as Record<StationId, TowerDef>;
+for (const id of STATION_IDS) {
+  const weapon = WEAPONS[id];
+  const levels: TowerLevelDef[] = [];
+  for (let level = 1; level <= MAX_STATION_LEVEL; level += 1) {
+    levels.push({
+      name: `${weapon.name} ${'I'.repeat(level)}`,
+      damage: Math.round(weapon.damage * stationDamageMul(level) * 10) / 10,
+      range: Math.round(weapon.range * stationRangeMul(level) * 100) / 100,
+      fireRate: Math.round((1 / stationCooldown(weapon, level)) * 1000) / 1000,
+      upgradeCost: level < MAX_STATION_LEVEL ? stationUpgradeCost(level) : 0,
+    });
+  }
+  stationTowers[id as StationId] = {
+    id,
+    name: weapon.name,
+    category: 'Basics',
+    description: weapon.blurb,
+    goldCost: weapon.cost,
+    energyCost: 0,
+    levelRequiresDoor: 1,
+    levels,
+  };
+}
+/** Every building the game knows: legacy support buildings + the six stations. */
+export const TOWERS: Record<TowerId, TowerDef> = { ...BASE_TOWERS, ...stationTowers };
+
 export const TOWER_ORDER: TowerId[] = [
+  ...STATION_IDS,
   'ballista',
   'cannon',
   'moon',
@@ -695,9 +750,9 @@ export const MATCH = {
   /** Seconds before a felled or escaped Dream Hunter returns, stronger. */
   respawnDelay: 6,
   /**
-   * The night lasts this long. Survive until dawn and the hunter retreats —
-   * this is the game's win condition, so a match always terminates even if
-   * every survivor is still standing.
+   * Campaign length is data-driven (`HybridConfig.nightConfig`): 38 + 3n
+   * seconds for night n, 15 nights, bosses on 5/10/15. This legacy constant is
+   * kept only so old tooling that asks for "dawn" still gets a finite answer.
    */
   dawnSeconds: 420,
 } as const;

@@ -1,4 +1,37 @@
-# Survival Nights — playable prototype
+# Survival Nights — playable games
+
+Two complete games live in this repo.
+
+## SURVIVAL NIGHTS — the 2.5D isometric survival game (`survival-night/`)
+
+A full game with **three modes** — *Lone Survivor*, *Zombie Survival* and *Night Guard* — rendered in
+2.5D isometric on Phaser 3, with animated survivors and zombies, a shop and upgrade tree, bosses,
+day/night cycles, buildable defences, a HUD with minimap, procedural music/SFX and `localStorage`
+progress. Every texture, animation frame and sound is generated in code: no asset files, no CDN, no
+backend.
+
+```bash
+cd survival-night
+npm install
+npm run dev            # http://localhost:5175/nights.html
+```
+
+```bash
+npm run build          # → dist/ (index.html = room defence, nights.html = SURVIVAL NIGHTS)
+npm test               # 229 tests, including 79 for SURVIVAL NIGHTS
+npm run shot:nights    # re-render docs/nights-preview.png from the real scene
+```
+
+![SURVIVAL NIGHTS](survival-night/docs/nights-preview.png)
+
+Controls: `WASD`/arrows to move, mouse to aim, click or `Space` to fire, `Shift` sprint, `R` reload,
+`Q`/`1`–`5` swap weapon, `E` loot, `B` shop, `Esc` pause. On touch, drag the left half of the screen to
+walk and use the on-screen FIRE / RUN / RELOAD / GRAB / SWAP buttons.
+
+Read the full design, balance tables, architecture and test map in
+[`survival-night/docs/NIGHTS.md`](survival-night/docs/NIGHTS.md).
+
+## Survival Night — the room-defence prototype
 
 A browser-playable prototype of the **room-based survival tower-defense** loop from the
 *Survival Night: Room Escape* design blueprint in this repo (see
@@ -13,24 +46,29 @@ game is ~75 kB of JavaScript and runs offline once built.
 
 ## Survival Night — the full match (`survival-night/`)
 
-The current, most complete build of the spec lives in
-[`survival-night/`](survival-night/README.md): claim one of six rooms in a haunted mansion, grow
-gold with your beds, upgrade the door, build turrets and workshops, and outlast the Dream Hunter —
-with five bots playing by the same rules at Easy / Medium / Hard / Expert difficulty. Rendered with
-**Phaser 3** (TypeScript + Vite) over a DOM HUD, fully offline: animated survivors and monster,
-animated buildings, no external assets — every texture is baked from code at startup.
-See [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md) for the layer map.
+The current, most complete build lives in [`survival-night/`](survival-night/README.md): claim one
+of six rooms in a haunted mansion, grow gold with your beds, upgrade the door and install
+**automatic weapon stations**, and hold out against a **15-night horde** with bosses on nights
+5 / 10 / 15 — with five bots playing by the same rules at Easy / Medium / Hard / Expert difficulty.
+The human **sleeps unless walking**; clicking a tile walks there, right-clicking your own floor opens
+the build menu. Rendered with **Phaser 3** (TypeScript + Vite) over a DOM HUD, fully offline: every
+texture is baked from code at startup.
+
+* Design + verification log: [`survival-night/docs/HYBRID.md`](survival-night/docs/HYBRID.md)
+* Status checklist: [`survival-night/docs/HYBRID_TODO.md`](survival-night/docs/HYBRID_TODO.md)
+* Layer map: [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md)
 
 ```bash
-cd survival-night
-npm install
-npm run dev          # http://localhost:5175
-npm test             # 150 tests  (incl. a full 1-human + 5-bot match)
-npm run sprites      # re-export docs/sprites/*.png (655 animation frames)
+npm run setup:full   # installs root + survival-night + night-fortress
+npm run dev          # http://localhost:5175 (index.html = hybrid campaign, nights.html = SURVIVAL NIGHTS)
+npm test             # 264 tests  (185 hybrid campaign + 79 SURVIVAL NIGHTS)
 ```
 
+Root scripts route `dev` / `build` / `test` / `preview` to `survival-night/`; the old 2D canvas
+prototype and the 3D build keep their own commands (`dev:prototype`, `dev:3d`).
+
+![Horde campaign](survival-night/docs/horde-preview.png)
 ![Room defence](survival-night/docs/preview-02-defence.png)
-![Dream Hunter](survival-night/docs/preview-03-hunter.png)
 ![Survivor walk cycle](survival-night/docs/sprites/survivor-you.png)
 ![Dream Hunter animations](survival-night/docs/sprites/hunter.png)
 

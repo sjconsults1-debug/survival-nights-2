@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Match } from '../src/game/Match';
+import { Enemy } from '../src/entities/Enemy';
 import { Hud } from '../src/ui/Hud';
 import { Panels } from '../src/ui/Panels';
 import { Screens } from '../src/ui/Screens';
@@ -123,13 +124,15 @@ describe('HUD', () => {
     expect(vitals.classList.contains('low')).toBe(false);
   });
 
-  it('marks eliminated survivors with a cross and tracks the monster target', () => {
+  it('marks eliminated survivors with a cross and tracks the horde target', () => {
     const match = new Match();
     const hud = new Hud(document);
     hud.sync(match);
     match.eliminate(match.players[1], 'test');
-    match.monster.spawn();
-    match.monster.targetIndex = 2;
+    const enemy = new Enemy({ id: 'walker', night: 1, x: match.portal.x + 0.5, y: match.portal.y + 0.5 });
+    enemy.state = 'hunting';
+    enemy.targetIndex = 2;
+    match.enemies.push(enemy);
     hud.sync(match);
     const slots = document.querySelectorAll('#roster .roster-slot');
     expect(slots[1].classList.contains('dead')).toBe(true);
@@ -139,7 +142,7 @@ describe('HUD', () => {
   it('renders notifications and the countdown', () => {
     const match = new Match();
     const hud = new Hud(document);
-    match.notify('The Dream Hunter has entered the mansion', 'danger');
+    match.notify('The dead have entered the mansion', 'danger');
     hud.sync(match);
     const banners = document.querySelectorAll('#notifications .notification');
     // one banner from match start plus the one just raised
@@ -346,6 +349,7 @@ describe('screens', () => {
     match.human.totalGoldEarned = 432;
     match.human.buildingsBuilt = 7;
     match.time = 125;
+    match.state = 'victory';
     for (const bot of match.players.filter((p) => p.isBot)) match.eliminate(bot, 'test');
     screens.showResult(match);
     expect(document.getElementById('result-title')?.textContent).toBe('You Survived');

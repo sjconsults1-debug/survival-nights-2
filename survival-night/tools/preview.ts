@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import { Match } from '../src/game/Match';
+import { Enemy } from '../src/entities/Enemy';
 import { Camera } from '../src/render/Camera';
 import { SceneRenderer } from '../src/render/SceneRenderer';
 import type { Ctx2D } from '../src/render/draw';
@@ -100,16 +101,13 @@ const shots: Shot[] = [
       match.place('scripture', cells[2]);
       match.upgradeDoor();
       human.door.hp = human.door.maxHp * 0.35;
-      match.summonMonster();
-      match.update(1 / 20, { x: 0, y: 0 });
-      match.monster.spawn();
-      match.monster.level = 3;
-      match.monster.hp = match.monster.maxHp * 0.55;
+      match.waves.halted = true;
       // in frame, right next to the survivor, mid-swing
-      match.monster.x = human.x + 2.4;
-      match.monster.y = human.y + 1.6;
-      match.monster.state = 'attackingPlayer';
-      match.monster.attackTimer = 3;
+      const enemy = new Enemy({ id: 'brute', night: 6, x: human.x + 2.4, y: human.y + 1.6 });
+      enemy.state = 'attackingPlayer';
+      enemy.attackTimer = 3;
+      enemy.hp = enemy.maxHp * 0.55;
+      match.enemies.push(enemy);
       match.effects.burst('hit', human.x + 0.6, human.y + 0.4, 0.4, 0.6);
     },
   },
@@ -142,18 +140,18 @@ const shots: Shot[] = [
       human.door.hp = human.door.maxHp * 0.42;
       human.x = room.doorAnchor.x - 2.5;
       human.y = room.doorAnchor.y + 1.5;
-      match.summonMonster();
-      match.update(1 / 20, { x: 0, y: 0 });
-      match.monster.spawn();
-      match.monster.targetIndex = 0;
-      match.monster.state = 'attackingDoor';
-      match.monster.x = room.doorAnchor.x + 0.5;
-      match.monster.y = room.doorAnchor.y + 0.5;
-      match.monster.attackTimer = 1.2;
+      match.waves.halted = true;
+      const enemy = new Enemy({ id: 'brute', night: 6, x: room.doorAnchor.x + 0.5, y: room.doorAnchor.y + 0.5 });
+      enemy.targetIndex = 0;
+      enemy.state = 'attackingDoor';
+      enemy.attackTimer = 1.2;
+      match.enemies.push(enemy);
     },
     post: (match) => {
-      match.effects.damage(match.monster.x, match.monster.y - 0.8, 55);
-      match.effects.burst('hit', match.monster.x, match.monster.y, 0.4, 0.5);
+      const enemy = match.enemies[0];
+      if (!enemy) return;
+      match.effects.damage(enemy.x, enemy.y - 0.8, 55);
+      match.effects.burst('hit', enemy.x, enemy.y, 0.4, 0.5);
     },
   },
 ];
@@ -168,10 +166,12 @@ for (const shot of shots) {
   for (let i = 0; i < steps; i++) {
     match.update(1 / 20, { x: 0, y: 0 });
     if (shot.name === 'preview-03-hunter') {
-      const monster = match.monster;
-      monster.x = match.human.x + 2.4;
-      monster.y = match.human.y + 1.6;
-      monster.attackTimer = 3;
+      const enemy = match.enemies[0];
+      if (enemy) {
+        enemy.x = match.human.x + 2.4;
+        enemy.y = match.human.y + 1.6;
+        enemy.attackTimer = 3;
+      }
     }
   }
   shot.post?.(match);

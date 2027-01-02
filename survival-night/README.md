@@ -1,8 +1,53 @@
-# Survival Night — playable room-defence match (Phaser 3)
+# Survival Night + SURVIVAL NIGHTS (Phaser 3)
 
-The full **Survival Night** match from the spec: you and five AI survivors each claim a room in a
-haunted mansion, sleep for gold, upgrade beds and doors, build turrets and workshops, and try to
-outlast the **Dream Hunter** that stalks the corridors — or survive until dawn.
+This Vite project now ships **two** complete games from one codebase:
+
+| Page | Game | What it is |
+| --- | --- | --- |
+| `/nights.html` | **SURVIVAL NIGHTS** | 2.5D isometric survival: three modes (*Lone Survivor*, *Zombie Survival*, *Night Guard*), animated survivors/zombies, shop + upgrade tree, bosses, day/night cycle, buildable defences, HUD with minimap, procedural music and SFX, `localStorage` progress |
+| `/index.html` | **Survival Night — hybrid campaign** | the six-room haunted-mansion defence: a 15-night horde, bosses on 5/10/15, six automatic weapon stations, five bot survivors, click-to-move and the sleeping human (below) |
+
+```bash
+npm install
+npm run dev            # http://localhost:5175/nights.html  (SURVIVAL NIGHTS)
+                       # http://localhost:5175/             (room defence)
+npm test               # 264 tests: 79 for SURVIVAL NIGHTS, 185 for the hybrid campaign
+npm run shot:nights    # re-render docs/nights-preview.png from the real Phaser scene
+```
+
+SURVIVAL NIGHTS is documented in full — modes, balance tables, simulation, rendering, interface,
+audio, persistence and the test map — in **[docs/NIGHTS.md](docs/NIGHTS.md)**.
+Everything it draws or plays is generated in code: no image, font or audio files, so it runs offline.
+
+### SURVIVAL NIGHTS controls
+
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Move | `WASD` / arrows | drag the left half of the screen |
+| Aim | mouse (the survivor always faces the cursor) | last touch point |
+| Fire | left click / `Space` | **FIRE** |
+| Sprint | `Shift` | **RUN** |
+| Reload | `R` | **RELOAD** |
+| Switch weapon | `Q` / `1`–`5` | **SWAP** |
+| Loot / interact | `E` | **GRAB** |
+| Shop | `B` or the HUD button | HUD button |
+| Pause | `Esc` or the HUD button | HUD button |
+
+Opening any screen releases held keys and zeroes the movement axes, so buying or upgrading can never
+move the survivor.
+
+---
+
+# Survival Night — playable room-defence match
+
+The six-room mansion defence, rebuilt as the **hybrid campaign**: you and five AI survivors each
+claim a room, sleep for gold, upgrade beds and doors, and install **automatic weapon stations** while
+a 15-night horde tries to break in. Bosses arrive on nights 5 (Butcher), 10 (Abomination) and 15
+(Behemoth); killing the Behemoth is the only way to win.
+
+The human **sleeps** unless walking: buying, placing, upgrading, reloading and every shot fired by a
+station animate the station, never the survivor. You steer with a click (A* route) or a drag, or fall
+back to `WASD`; right-click your own floor for the build menu.
 
 Rendering runs on **Phaser 3** (`phaser@3.90.0`, WebGL with a Canvas fallback). The UI (HUD, panels,
 lobby, results) stays in DOM/CSS on top of the Phaser canvas, which is what makes the mobile
@@ -18,16 +63,20 @@ survival-night/
 ├─ src/
 │  ├─ main.ts            DOM UI + input + GameRuntime: fixed 20 Hz sim, HUD sync, lazy Phaser boot
 │  ├─ game/              GameConfig · World · Match · types           (pure logic, no DOM, no Phaser)
-│  ├─ entities/          Bed · Door · Building · Player · DreamHunter
-│  ├─ systems/           EconomySystem · BuildingSystem · CombatSystem · MonsterAI
+│  ├─ entities/          Bed · Door · Building · Player · Enemy
+│  ├─ systems/           EconomySystem · BuildingSystem · CombatSystem (stations + projectiles)
+│  │                     EnemyAI · WaveDirector · HazardSystem
 │  │                     BotBrain · TutorialSystem · SaveSystem · Effects
+│  ├─ game/HybridConfig  nights · enemy roster · weapons · hazards (single source of balance)
 │  ├─ phaser/            BootScene (bakes textures + anims) · PlayScene (sprites, camera, FX)
 │  │                     game.ts · textures.ts · sheets.ts · anim-map.ts · anim-state.ts · runtime.ts
 │  ├─ render/            paint.ts (shared mansion painters) · actors.ts · anim.ts · Camera
 │  │                     SceneRenderer (headless preview renderer used by tools/ + tests)
 │  ├─ ui/                Hud · Panels · Screens · Input (keyboard + virtual joystick)
 │  └─ audio/Sfx.ts       synthesised blips + ambient drone (Web Audio)
-├─ tests/                150 tests (logic, animation state machine, renderer, UI, boot, Phaser interop + headless render, full match)
+├─ nights.html            SURVIVAL NIGHTS stage + HUD + every screen
+├─ src/nights/            SURVIVAL NIGHTS: core · data · sim · render · ui · audio  (see docs/NIGHTS.md)
+├─ tests/                264 tests — 185 hybrid campaign, 79 SURVIVAL NIGHTS
 ├─ tools/                canvas-svg.ts (Canvas2D→SVG recorder) · preview.ts (PNG shots)
 │                        sprites.ts (sprite-sheet exporter)
 └─ docs/                 preview-*.png (art shots) · sprites/*.png (532 frames) · ARCHITECTURE.md
@@ -47,10 +96,12 @@ npm run dev          # http://localhost:5175
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175
-npm test             # 149 tests
+npm test             # 264 tests (185 hybrid campaign + 79 SURVIVAL NIGHTS)
 npm run shots        # re-render docs/preview-*.png from the shared painters
 npm run shot:phaser  # boot the REAL Phaser game headlessly → docs/phaser-preview.png
+npx vite-node tools/phaser-shot.ts -- --stage horde --out docs/horde-preview.png  # staged horde shot
 npm run sprites      # re-export docs/sprites/*.png (9 sheets, 655 frames)
+npm run shot:nights  # boot SURVIVAL NIGHTS headlessly → docs/nights-preview.png
 ```
 
 `dist/` is a static bundle: serve it from any web server (`npm run preview`, nginx, GitHub Pages…)
@@ -64,10 +115,12 @@ Fortress **5174**.
 
 | Action | Input |
 | --- | --- |
-| Move | `WASD` / arrow keys (smooth acceleration, wall + building collisions) |
-| Walk to a spot | click/tap a floor tile in the hall or corridor |
-| Build | click a green `+` tile in your room → choose a building |
-| Inspect / upgrade | click your bed, your door, or any building you own |
+| Walk | left-click / drag a tile (A* route) or tap a tile |
+| Fallback walk | `WASD` / arrow keys (cancels the mouse route) |
+| Inspect | click the bed, a door or a station (opens its panel) |
+| Build / upgrade | right-click an empty tile of your own room, or the station's panel |
+| Shield / Fix | `Space` / `F` (or the HUD buttons) |
+| Pause, panels | `Esc` |
 | Shield | `Space` or the blue **Shield** button (6 s, 40 s cooldown) |
 | Fix the door | `F` or the green **Fix** button (420 HP over 4 s, 18 s cooldown) |
 | Pause / resume | `Esc`, or the **II** button in the top bar (Resume · Restart · Back to lobby) |
@@ -76,6 +129,13 @@ Fortress **5174**.
 | Touch | on touch devices a thumb-stick appears bottom-left and the action buttons move into thumb reach |
 
 ## The match
+
+> **Hybrid campaign (current).** The one-hunter match described below has been replaced by a
+> 15-night horde campaign: `Enemy` + `WaveDirector` + `EnemyAI` drive many enemies at once, the six
+> weapon stations are automatic, and the human sleeps unless walking. Hunter levels, the curse and
+> the escape-and-level-up loop are gone; night difficulty comes from the campaign curve instead
+> (`src/game/HybridConfig.ts`). See **[docs/HYBRID.md](docs/HYBRID.md)** for the design, the
+> verification log and the known gaps, and **[docs/HYBRID_TODO.md](docs/HYBRID_TODO.md)** for status.
 
 0. **Difficulty** — pick **Easy / Medium / Hard / Expert** in the lobby (saved to LocalStorage).
    It changes how often each bot thinks, how early it repairs, whether it uses Shield, how much gold

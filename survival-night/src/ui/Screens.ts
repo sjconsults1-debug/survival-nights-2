@@ -169,16 +169,21 @@ export class Screens {
     this.resultTitle.textContent = victory ? 'You Survived' : 'You Fell';
     this.resultTitle.className = victory ? 'victory' : 'defeat';
     this.resultSub.textContent = victory
-      ? 'Dawn breaks. The Dream Hunter retreats into the walls.'
-      : (match.defeatCause ?? 'The Dream Hunter took you in your sleep.');
+      ? `You survived all 15 nights. The Behemoth is dead and dawn finally breaks.`
+      : (match.defeatCause ?? 'The dead took you in your sleep.');
 
     const minutes = Math.floor(match.time / 60);
     const seconds = Math.floor(match.time % 60);
+    const stats = match.stats;
     const rows: [string, string][] = [
       ['Survived', `${minutes}m ${String(seconds).padStart(2, '0')}s`],
       ['Gold earned', String(Math.floor(human.totalGoldEarned))],
       ['Buildings built', String(human.buildingsBuilt)],
-      ['Dream Hunter level', String(match.monster.level)],
+      ['Night reached', `${stats.nightReached} / 15`],
+      ['Enemies killed', String(stats.kills)],
+      ['Bosses felled', String(stats.bosses)],
+      ['Rooms surviving', String(stats.roomsSurviving)],
+      ['Score', String(stats.score)],
       ['Shards banked', String(Math.floor(human.shards))],
     ];
     const portrait = document.getElementById('result-portrait') as HTMLCanvasElement | null;

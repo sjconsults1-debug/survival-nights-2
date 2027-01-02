@@ -1,5 +1,11 @@
 # Architecture
 
+> **SURVIVAL NIGHTS** — the 2.5D isometric survival game — lives in `src/nights/` and has its own
+> design + architecture document: **[NIGHTS.md](NIGHTS.md)**. It shares this Vite project (second page,
+> `nights.html`) but no code with the room-defence match described below: its simulation is pure
+> TypeScript (`src/nights/sim/`), its renderer is a single Phaser scene, and its UI is a separate DOM
+> skin. The room-defence match documented here is unchanged and still green.
+
 Survival Night is three layers stacked in one Vite app. Only the middle layer knows anything about
 the game rules, so the rules are testable without a browser.
 
