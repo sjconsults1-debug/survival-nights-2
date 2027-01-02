@@ -172,6 +172,14 @@ export class World {
     return this.tileAt(x, y) === 'floor';
   }
 
+  /**
+   * True when a fast projectile at this point has hit masonry. Doors are
+   * handled separately (an intact door blocks, a destroyed one does not).
+   */
+  wallBetween(x: number, y: number): boolean {
+    return !this.isFloor(Math.floor(x), Math.floor(y));
+  }
+
   isWall(x: number, y: number): boolean {
     const tile = this.tileAt(x, y);
     return tile === 'wall' || tile === null;

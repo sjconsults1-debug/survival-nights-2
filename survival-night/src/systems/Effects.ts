@@ -12,6 +12,11 @@ export type EffectKind =
   | 'death'
   | 'levelup'
   | 'cast'
+  | 'burn'
+  | 'blink'
+  | 'explode'
+  | 'muzzle'
+  | 'enemyHit'
   | 'text';
 
 export interface Effect {
@@ -59,6 +64,11 @@ export class Effects {
 
   projectile(fromX: number, fromY: number, toX: number, toY: number): void {
     this.add({ kind: 'projectile', x: fromX, y: fromY, tx: toX, ty: toY, life: 0.16 });
+  }
+
+  /** Short muzzle flash at the barrel, along `angle` radians. */
+  muzzle(x: number, y: number, angle: number): void {
+    this.add({ kind: 'muzzle', x, y, tx: x + Math.cos(angle) * 0.4, ty: y + Math.sin(angle) * 0.4, life: 0.09 });
   }
 
   update(dt: number): void {

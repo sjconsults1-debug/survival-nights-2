@@ -427,6 +427,38 @@ body.touch #vitals {
   color: #ffb1b4;
 }
 
+/* live horde counter, under the night clock */
+#horde {
+  position: absolute;
+  inset: 146px 10px auto auto;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(224, 70, 75, 0.28);
+  background: rgba(12, 8, 10, 0.82);
+  color: #f0b7b9;
+  font-family: var(--serif);
+  font-size: 12px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+#horde small {
+  font-family: var(--sans);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+#horde.hot {
+  border-color: rgba(224, 70, 75, 0.75);
+  box-shadow: 0 0 12px rgba(224, 70, 75, 0.35);
+  color: #ff8f92;
+}
+
 #mission {
   position: absolute;
   inset: 112px 10px auto 10px;

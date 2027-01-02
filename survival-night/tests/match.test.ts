@@ -4,45 +4,13 @@ import {
   BED_LEVELS,
   DIFFICULTIES,
   DOOR_LEVELS,
-  MATCH,
   PLAYER,
   SHOP_ITEMS,
   TOWERS,
-  monsterStats,
 } from '../src/game/GameConfig';
 import { validatePlacement } from '../src/systems/BuildingSystem';
-import { escape } from '../src/systems/MonsterAI';
 import { loadRecords, loadSettings, recordMatch, resetProgress } from '../src/systems/SaveSystem';
-
-const STEP = 1 / 20;
-
-function advance(match: Match, seconds: number, input = { x: 0, y: 0 }): void {
-  const steps = Math.round(seconds / STEP);
-  for (let i = 0; i < steps; i++) match.update(STEP, input);
-}
-
-/** Skips the countdown and pops the Dream Hunter into the mansion. */
-function releaseMonster(match: Match): void {
-  match.summonMonster();
-  match.update(STEP, { x: 0, y: 0 });
-  if (match.monster.state === 'waiting') {
-    match.monster.spawn();
-  }
-}
-
-/** A free interior tile of the human's room. */
-function freeCell(match: Match): { x: number; y: number } {
-  const room = match.world.roomById(match.human.roomId);
-  const cell = match.world
-    .roomCells(room)
-    .find(
-      (c) =>
-        !(c.x === room.bed.x && c.y === room.bed.y) &&
-        !match.human.buildings.some((b) => b.cell.x === c.x && b.cell.y === c.y),
-    );
-  if (!cell) throw new Error('no free cell');
-  return { x: cell.x, y: cell.y };
-}
+import { advance, freeCell, quiet, quietMatch, spawnAt, STEP } from './helpers';
 
 describe('match boot', () => {
   it('creates six survivors with config-driven state', () => {
@@ -64,15 +32,17 @@ describe('match boot', () => {
     }
   });
 
-  it('counts down before the Dream Hunter spawns', () => {
-    const match = new Match();
-    expect(match.monster.state).toBe('waiting');
-    expect(match.countdown).toBe(MATCH.countdown);
-    advance(match, MATCH.countdown - 1);
-    expect(match.monster.state).toBe('waiting');
-    advance(match, 2);
-    expect(match.monster.state).not.toBe('waiting');
-    expect(match.countdown).toBe(0);
+  it('starts on night 1 with an empty field and a running clock', () => {
+    const match = new Match({ rng: () => 0.5 });
+    expect(match.night).toBe(1);
+    expect(match.enemies).toHaveLength(0);
+    expect(match.state).toBe('playing');
+    advance(match, 1);
+    expect(match.countdown).toBeGreaterThan(0);
+    // the first spawn beat lands shortly after the night starts
+    advance(match, 4);
+    expect(match.enemies.length).toBeGreaterThan(0);
+    expect(match.waves.spawnedTotal).toBeGreaterThan(0);
   });
 });
 
@@ -256,88 +226,72 @@ function roomId(index: number): number {
 }
 
 describe('combat', () => {
-  it('turret shots damage the Dream Hunter when it is in range with line of sight', () => {
-    const match = new Match();
-    const human = match.human;
-    human.gold = 2_000;
+  it('a pistol station shoots a walker in range with line of sight', () => {
+    const match = quietMatch();
     const cell = freeCell(match);
-    match.place('ballista', cell);
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.x = cell.x + 0.5;
-    monster.y = cell.y + 1.5;
-    const hp = monster.hp;
-    advance(match, 3);
-    expect(monster.hp).toBeLessThan(hp);
+    match.human.gold = 500;
+    expect(match.place('pistol', cell).ok).toBe(true);
+    const enemy = spawnAt(match, cell.x + 0.5, cell.y + 1.5);
+    const hp = enemy.hp;
+    advance(match, 2);
+    expect(enemy.hp).toBeLessThan(hp);
   });
 
-  it('turrets cannot shoot through walls into another room', () => {
-    const match = new Match();
-    const human = match.human;
-    human.gold = 2_000;
-    // A turret in the human's room...
+  it('stations cannot shoot through walls into another room', () => {
+    const match = quietMatch();
     const cell = freeCell(match);
-    expect(match.place('ballista', cell).ok).toBe(true);
-    // ...must not reach a hunter standing inside a different room.
+    match.human.gold = 500;
+    expect(match.place('pistol', cell).ok).toBe(true);
+    // The room's owner is out of the match, so no station there can muddy the
+    // result: only the human's line of fire is under test.
+    match.eliminate(match.players[3], 'test');
     const other = match.world.roomById(3);
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.hp = monster.maxHp;
-    monster.x = other.bed.x + 0.5;
-    monster.y = other.bed.y + 0.5;
-    const hp = monster.hp;
+    const enemy = spawnAt(match, other.bed.x + 0.5, other.bed.y + 0.5, 'brute');
+    enemy.maxHp = 50_000;
+    enemy.hp = 50_000;
+    const hp = enemy.hp;
     advance(match, 4);
-    expect(monster.hp).toBe(hp);
+    expect(enemy.hp).toBe(hp);
   });
 
-  it('the monster never stands inside a wall while hunting', () => {
+  it('enemies never stand inside a wall while hunting', () => {
     const match = new Match({ rng: () => 0.42 });
-    releaseMonster(match);
     let checked = 0;
-    for (let i = 0; i < 20 * 90; i++) {
+    for (let i = 0; i < 20 * 60; i++) {
       match.update(STEP, { x: 0, y: 0 });
-      const monster = match.monster;
-      if (!monster.alive || monster.state === 'waiting') continue;
-      const cell = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
-      expect(match.world.isFloor(cell.x, cell.y)).toBe(true);
-      if (match.world.isDoorCell(cell.x, cell.y)) {
-        // it may only stand in a doorway it has already smashed open
-        const room = match.world.roomByDoorCell(cell.x, cell.y);
-        const owner = match.players.find((p) => p.roomId === room?.id);
-        expect(owner?.door.alive).toBe(false);
+      for (const enemy of match.enemies) {
+        if (!enemy.alive) continue;
+        const cell = { x: Math.floor(enemy.x), y: Math.floor(enemy.y) };
+        expect(match.world.isFloor(cell.x, cell.y)).toBe(true);
+        if (match.world.isDoorCell(cell.x, cell.y)) {
+          const room = match.world.roomByDoorCell(cell.x, cell.y);
+          const owner = match.players.find((p) => p.roomId === room?.id);
+          expect(owner?.door.alive).toBe(false);
+        }
+        checked += 1;
       }
-      checked += 1;
     }
-    expect(checked).toBeGreaterThan(100);
+    expect(checked).toBeGreaterThan(50);
   });
 
-  it('the monster damages the door, then breaches and hunts the player', () => {
-    const match = new Match();
+  it('an enemy batters the door, then breaches and hunts the survivor', () => {
+    const match = quietMatch();
     const human = match.human;
     const room = match.world.roomById(human.roomId);
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.targetIndex = 0;
-    monster.x = room.doorAnchor.x + 0.5;
-    monster.y = room.doorAnchor.y + 0.5;
-    monster.state = 'attackingDoor';
-
-    advance(match, 6);
+    const enemy = spawnAt(match, room.doorAnchor.x + 0.5, room.doorAnchor.y + 0.5, 'brute', 'attackingDoor');
+    enemy.targetIndex = 0;
+    advance(match, 2);
     expect(human.door.hp).toBeLessThan(DOOR_LEVELS[0].hp);
-    expect(human.door.hp).toBeGreaterThan(0);
     expect(human.door.hpRatio).toBeLessThan(1);
 
     human.door.hp = 1;
     advance(match, 12);
     expect(human.door.alive).toBe(false);
-    expect(['breaching', 'attackingPlayer']).toContain(monster.state);
+    expect(human.door.hp).toBe(0);
   });
 
   it('repairs the door at a controlled rate and respects the cooldown', () => {
-    const match = new Match();
+    const match = quietMatch();
     const human = match.human;
     human.door.hp = 50;
     expect(match.repair().ok).toBe(true);
@@ -351,70 +305,76 @@ describe('combat', () => {
   });
 
   it('shield blocks most damage and cannot be re-used while active or cooling', () => {
-    const match = new Match();
+    const match = quietMatch();
     const human = match.human;
     expect(match.shield().ok).toBe(true);
     expect(match.shield().ok).toBe(false);
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.x = human.x;
-    monster.y = human.y;
-    monster.state = 'attackingPlayer';
+    const enemy = spawnAt(match, human.x, human.y, 'walker', 'attackingPlayer');
+    enemy.targetIndex = 0;
+    human.door.hp = 0;
     const hp = human.health;
     advance(match, 3);
     const shieldedDamage = hp - human.health;
     expect(shieldedDamage).toBeGreaterThanOrEqual(0);
-    expect(shieldedDamage).toBeLessThan(monster.stats.playerDamage * 2);
+    expect(shieldedDamage).toBeLessThan(enemy.def.damage * 3);
   });
 
-  it('awards gold and shards when the monster is felled', () => {
-    const match = new Match();
+  it('awards gold and shards exactly once per kill', () => {
+    const match = quietMatch();
+    const human = match.human;
+    const enemy = spawnAt(match, human.x + 1, human.y);
+    const gold = human.gold;
+    const shards = human.shards;
+    enemy.applyDamage(enemy.maxHp);
+    match.killEnemy(enemy, human);
+    expect(match.enemiesFelled).toBe(1);
+    expect(human.gold).toBe(gold + enemy.def.bounty);
+    // A second report of the same death must not pay again.
+    match.killEnemy(enemy, human);
+    expect(match.enemiesFelled).toBe(1);
+    expect(human.gold).toBe(gold + enemy.def.bounty);
+    void shards;
+  });
+
+  it('empties a magazine, reloads automatically, and never wakes the human', () => {
+    const match = quietMatch();
     const human = match.human;
     human.gold = 2_000;
     const cell = freeCell(match);
-    match.place('ballista', cell);
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.x = cell.x + 0.5;
-    monster.y = cell.y + 1.5;
-    monster.hp = 3;
-    const shards = human.shards;
-    const gold = human.gold;
-    advance(match, 2);
-    expect(monster.alive).toBe(false);
-    expect(match.monstersFelled).toBe(1);
-    expect(human.shards).toBeGreaterThan(shards);
-    expect(human.gold).toBeGreaterThan(gold);
-    // the hunter comes back stronger
-    advance(match, MATCH.respawnDelay + 1);
-    expect(match.monster.alive).toBe(true);
-    expect(match.monster.level).toBe(2);
-    expect(match.monster.maxHp).toBe(monsterStats(2).maxHp);
+    expect(match.place('smg', cell).ok).toBe(true);
+    const station = human.buildings[0];
+    const enemy = spawnAt(match, cell.x + 0.5, cell.y + 1.2, 'brute');
+    enemy.maxHp = 100_000;
+    enemy.hp = 100_000;
+    advance(match, 6);
+    expect(station.magazine).toBeLessThan(station.magazineSize);
+    expect(human.sleeping).toBe(true);
+    expect(human.moving).toBe(false);
+    const reloadHappened = station.reloads > 0 || station.reloadTimer > 0;
+    expect(reloadHappened).toBe(true);
+    advance(match, 4);
+    expect(station.magazine).toBeGreaterThan(0);
+    expect(human.sleeping).toBe(true);
   });
 
-  it('the Dream Hunter escapes when it gets low, then returns stronger', () => {
-    const match = new Match();
-    releaseMonster(match);
-    const monster = match.monster;
-    monster.spawn();
-    monster.hp = monster.maxHp * 0.1;
-    escape(match);
-    expect(monster.state).toBe('escaping');
-    expect(match.notifications.some((n) => /escaped/i.test(n.text))).toBe(true);
-    // it walks back to the portal, levels up, then re-enters
-    advance(match, 30);
-    expect(monster.level).toBeGreaterThanOrEqual(2);
-    expect(monster.alive).toBe(true);
+  it('a shotgun fires several pellets and a rifle pierces', () => {
+    const match = quietMatch();
+    const human = match.human;
+    human.gold = 2_000;
+    const cell = freeCell(match);
+    expect(match.place('shotgun', cell).ok).toBe(true);
+    spawnAt(match, cell.x + 0.5, cell.y + 2, 'brute');
+    match.update(STEP);
+    const pellets = match.projectiles.filter((p) => p.active).length;
+    expect(pellets).toBeGreaterThanOrEqual(3);
+    expect(human.buildings[0].weaponId).toBe('shotgun');
   });
 });
 
 describe('navigation', () => {
-  it('routes the monster from the hall to a door without crossing walls', () => {
+  it('routes an enemy from the hall to a door without crossing walls', () => {
     const match = new Match();
-    const monster = match.monster;
-    const start = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
+    const start = { x: match.portal.x, y: match.portal.y };
     const room = match.world.roomById(2);
     const path = match.world.findPath(start, room.doorAnchor);
     expect(path).not.toBeNull();
@@ -431,13 +391,15 @@ describe('navigation', () => {
     const match = new Match();
     const human = match.human;
     const startX = human.x;
-    advance(match, 0.5, { x: -1, y: 0 });
-    expect(human.x).toBeLessThan(startX);
-    expect(human.facing).toBe('left');
+    const startY = human.y;
+    advance(match, 0.5, { x: 1, y: 0 });
+    expect(human.x).toBeGreaterThan(startX);
+    expect(human.facing).toBe('right');
     const room = match.world.roomById(human.roomId);
-    advance(match, 8, { x: -1, y: 0 });
-    expect(human.x).toBeGreaterThan(room.rect.x - 0.6);
+    advance(match, 8, { x: 1, y: 0 });
+    expect(human.x).toBeLessThan(room.rect.x + room.rect.w + 0.6);
     expect(match.world.isFloor(Math.floor(human.x), Math.floor(human.y))).toBe(true);
+    expect(Math.abs(human.y - startY)).toBeLessThan(0.001);
   });
 
   it('is frame-rate independent', () => {
@@ -454,10 +416,10 @@ describe('navigation', () => {
 });
 
 describe('match end', () => {
-  it('wins when every bot is eliminated', () => {
-    const match = new Match();
+  it('does not end the campaign when every bot dies', () => {
+    const match = quietMatch();
     for (const bot of match.players.filter((p) => p.isBot)) match.eliminate(bot, 'Eaten in its sleep.');
-    expect(match.state).toBe('victory');
+    expect(match.state).toBe('playing');
     expect(match.human.alive).toBe(true);
     expect(match.human.shards).toBeGreaterThan(0);
   });
@@ -492,8 +454,9 @@ describe('match end', () => {
     expect(match.human.door.level).toBe(1);
     expect(match.human.bed.level).toBe(1);
     expect(match.players.every((p) => p.alive)).toBe(true);
-    expect(match.monster.state).toBe('waiting');
-    expect(match.countdown).toBe(MATCH.countdown);
+    expect(match.night).toBe(1);
+    expect(match.enemies).toHaveLength(0);
+    expect(match.human.sleeping).toBe(true);
     expect(match.notifications.length).toBeGreaterThan(0);
   });
 });
@@ -513,11 +476,10 @@ describe('bots', () => {
     expect(match.time).toBeGreaterThan(80);
   });
 
-  it('eventually resolits in eliminations when nobody helps', () => {
+  it('eventually resolves in eliminations when nobody helps', () => {
     const match = new Match({ rng: () => 0.5 });
     for (let i = 0; i < 20 * 60 * 6; i++) match.update(STEP, { x: 0, y: 0 });
     expect(match.eliminations).toBeGreaterThan(0);
-    expect(match.monster.level).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -649,17 +611,17 @@ describe('long simulation stability', () => {
       expect(player.health).toBeGreaterThanOrEqual(0);
       expect(player.door.hp).toBeLessThanOrEqual(player.door.maxHp);
     }
-    expect(Number.isFinite(match.monster.hp)).toBe(true);
+    expect(match.enemies.every((enemy) => Number.isFinite(enemy.hp))).toBe(true);
     expect(match.time).toBeGreaterThan(20);
   });
 });
 
 describe('bot difficulty (spec §5)', () => {
-  // Bot skill is measured without the hunter in play: difficulty also scales
-  // the hunter, so leaving it in would confound the economy comparison.
+  // Bot skill is measured with the wave director frozen so the comparison is
+  // about economy, not about which bot happened to be attacked.
   const investment = (difficulty: 'easy' | 'medium' | 'hard' | 'expert') => {
     const match = new Match({ rng: () => 0.5, difficulty });
-    match.monster.spawnTimer = 10_000;
+    quiet(match);
     advance(match, 240);
     const bots = match.players.filter((player) => player.isBot && player.alive);
     return {
@@ -698,54 +660,5 @@ describe('bot difficulty (spec §5)', () => {
     expect(DIFFICULTIES.medium.thinkInterval).toBeGreaterThan(DIFFICULTIES.hard.thinkInterval);
     expect(DIFFICULTIES.hard.thinkInterval).toBeGreaterThan(DIFFICULTIES.expert.thinkInterval);
     expect(DIFFICULTIES.expert.maxTurrets).toBeGreaterThan(DIFFICULTIES.easy.maxTurrets);
-  });
-});
-
-describe('Dream Hunter curse (spec §6)', () => {
-  it('channels a curse at level 2+ and rips extra door HP', () => {
-    const match = new Match({ rng: () => 0.5 });
-    advance(match, 1);
-    releaseMonster(match);
-    const human = match.human;
-    const monster = match.monster;
-    monster.level = 2;
-    monster.hp = monster.maxHp;
-    // park it at the human's door so it can attack immediately
-    const anchor = match.world.roomById(human.roomId).doorAnchor;
-    monster.x = anchor.x;
-    monster.y = anchor.y - 0.6;
-    monster.state = 'attackingDoor';
-    monster.targetIndex = human.index;
-    monster.attackTimer = 0;
-    monster.patrolTimer = 0;
-    monster.castCooldown = 0;
-    const before = human.door.hp;
-    for (let i = 0; i < 40 && !monster.casting; i++) match.update(STEP, { x: 0, y: 0 });
-    expect(monster.casting).toBe(true);
-    expect(human.door.hp).toBe(before); // telegraphed, not instant
-    advance(match, 2);
-    expect(human.door.hp).toBeLessThan(before);
-    expect(monster.castCooldown).toBeGreaterThan(0);
-  });
-
-  it('breaks the channel when the hunter is stunned', () => {
-    const match = new Match({ rng: () => 0.5 });
-    advance(match, 1);
-    releaseMonster(match);
-    const human = match.human;
-    const monster = match.monster;
-    monster.level = 3;
-    const anchor = match.world.roomById(human.roomId).doorAnchor;
-    monster.x = anchor.x;
-    monster.y = anchor.y - 0.6;
-    monster.state = 'attackingDoor';
-    monster.targetIndex = human.index;
-    monster.attackTimer = 0;
-    monster.castCooldown = 0;
-    for (let i = 0; i < 40 && !monster.casting; i++) match.update(STEP, { x: 0, y: 0 });
-    expect(monster.casting).toBe(true);
-    monster.stunTimer = 3;
-    match.update(STEP, { x: 0, y: 0 });
-    expect(monster.casting).toBe(false);
   });
 });

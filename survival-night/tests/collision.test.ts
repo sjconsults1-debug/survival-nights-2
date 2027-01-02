@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { Match } from '../src/game/Match';
+import { Enemy } from '../src/entities/Enemy';
 import { MAP } from '../src/game/World';
 import { PLAYER } from '../src/game/GameConfig';
 import {
@@ -22,10 +23,10 @@ function advance(match: Match, seconds: number, input = { x: 0, y: 0 }): void {
   for (let i = 0; i < Math.round(seconds * 20); i++) match.update(STEP, input);
 }
 
-/** A quiet match: the hunter never arrives, so the tests only see collision. */
+/** A quiet match: the horde never arrives, so the tests only see collision. */
 function quietMatch(): Match {
   const match = new Match({ rng: () => 0.5 });
-  match.monster.spawnTimer = 100_000;
+  match.waves.halted = true;
   return match;
 }
 
@@ -125,7 +126,8 @@ describe('doors', () => {
     const doorY = room.doorCells[0].y;
     for (let i = 0; i < 20 * 12; i++) {
       const dy = Math.sign(doorY + 0.5 - human.y) || 1;
-      match.update(STEP, { x: 0, y: dy });
+      const dx = Math.sign(room.doorCells[0].x + 0.5 - human.x);
+      match.update(STEP, { x: dx, y: dy });
     }
     const cell = cellOf(human);
     expect(match.world.isDoorCell(cell.x, cell.y)).toBe(false);
@@ -144,7 +146,8 @@ describe('doors', () => {
     let reachedHall = false;
     for (let i = 0; i < 20 * 12 && !reachedHall; i++) {
       const dy = Math.sign(anchor.y + 0.5 - human.y) || 1;
-      match.update(STEP, { x: 0, y: dy });
+      const dx = Math.sign(anchor.x + 0.5 - human.x);
+      match.update(STEP, { x: dx, y: dy });
       reachedHall = match.world.isHall(human.x, human.y);
     }
     expect(reachedHall).toBe(true);
@@ -251,13 +254,13 @@ describe('furniture', () => {
   });
 });
 
-describe('the hunter', () => {
+describe('the horde', () => {
   it('cannot walk through masonry even when its route is stale', () => {
     const match = quietMatch();
-    const monster = match.monster;
-    monster.spawn();
+    const monster = new Enemy({ id: 'walker', night: 1, x: match.portal.x + 0.5, y: match.portal.y + 0.5 });
     monster.state = 'hunting';
     monster.targetIndex = match.human.index;
+    match.enemies.push(monster);
     // A route straight into the void must be ignored, not followed.
     monster.path = [{ x: 0, y: 0 }];
     const before = { x: monster.x, y: monster.y };
@@ -279,13 +282,11 @@ describe('the hunter', () => {
     ]) {
       match.place('ballista', cell);
     }
-    // Start the hunter in the hall, then let it hunt for a while.
-    const monster = match.monster;
-    monster.spawn();
+    // Start a walker in the hall, then let it hunt for a while.
+    const monster = new Enemy({ id: 'walker', night: 1, x: room.doorAnchor.x + 0.5, y: room.doorAnchor.y + 0.5 });
     monster.state = 'hunting';
     monster.targetIndex = human.index;
-    monster.x = room.doorAnchor.x + 0.5;
-    monster.y = room.doorAnchor.y + 0.5;
+    match.enemies.push(monster);
     for (let i = 0; i < 20 * 8; i++) {
       match.update(STEP, { x: 0, y: 0 });
       if (!monster.alive) break;

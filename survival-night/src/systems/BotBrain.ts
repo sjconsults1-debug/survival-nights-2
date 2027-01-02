@@ -26,6 +26,7 @@
 import { BOT, DIFFICULTIES, PLAYER, SHOP_ITEMS, TOWERS, type DifficultyDef, type TowerId } from '../game/GameConfig';
 import type { BotAction, BotState } from '../game/botTypes';
 import type { Player } from '../entities/Player';
+import type { Enemy } from '../entities/Enemy';
 import type { MatchContext } from '../game/types';
 import type { Cell, RoomDef } from '../game/World';
 import {
@@ -55,6 +56,23 @@ import {
 
 /** Order in which a bot tries to buy technology once a Moon well exists. */
 const TECH_ORDER: TowerId[] = ['radar', 'scripture', 'repairBench', 'devilsBook', 'spiderNet', 'aegis'];
+
+/**
+ * Weapon stations, cheapest first. Bots buy up this ladder as gold allows, so a
+ * late-night bot room is not still defended by a single pistol nest.
+ */
+const STATION_LADDER: TowerId[] = ['pistol', 'smg', 'shotgun', 'rifle', 'flame', 'plasma'];
+
+/** The best station this bot can currently afford, or null. */
+function affordableStation(ctx: MatchContext, bot: Player): TowerId | null {
+  void ctx;
+  for (let i = STATION_LADDER.length - 1; i >= 0; i -= 1) {
+    const type = STATION_LADDER[i];
+    if (bot.countOf(type) > 0) continue;
+    if (bot.gold >= TOWERS[type].goldCost) return type;
+  }
+  return null;
+}
 
 /** Drive every bot: motion runs every step, decisions on the difficulty's beat. */
 export function tickBots(ctx: MatchContext, dt: number, rng: () => number = Math.random): void {
@@ -273,25 +291,25 @@ function think(ctx: MatchContext, bot: Player, rng: () => number, profile: Diffi
   // being unblocked, which also keeps it from thrashing between states.
   if (bot.bot.state === 'RECOVER' && bot.bot.stateTimer < BOT.recoverHold) return;
 
-  const monster = ctx.monster;
-
-  // ---- monster detection ------------------------------------------------
-  const hunterActive = monster.alive && monster.state !== 'waiting' && monster.state !== 'dead';
-  const monsterCell = cellOf(monster);
-  const monsterRoom = hunterActive
-    ? (ctx.world.roomOf(monsterCell.x, monsterCell.y)?.id ?? ctx.world.roomByDoorCell(monsterCell.x, monsterCell.y)?.id ?? null)
-    : null;
-  const targeted = hunterActive && monster.targetIndex === bot.index;
-  const hunterInside = hunterActive && !bot.door.alive && monsterRoom === bot.roomId;
-  const threatened = hunterActive && (targeted || monsterRoom === bot.roomId);
+  // ---- threat detection -------------------------------------------------
+  // Every bot judges the horde against *its own* door, never a global monster:
+  // a brute on the far side of the mansion is not this bot's problem.
+  const live = ctx.enemies.filter((enemy) => enemy.alive);
+  const anchor = room.doorAnchor;
+  const doorCell = { x: anchor.x, y: anchor.y };
+  const threat = nearestThreat(live, doorCell);
+  const threatDistance = threat ? distanceToCell(threat, doorCell) : Infinity;
+  const threatened = Boolean(threat) && (threatDistance < 6.5 || !bot.door.alive);
+  const hunterInside = !bot.door.alive && live.some((enemy) => withinRoom(ctx, enemy, bot.roomId));
 
   // ---- 1. survival ------------------------------------------------------
   if (hunterInside) {
     const weak = bot.health <= PLAYER.hp * BOT.escapeHealth;
-    const defenceless = bot.countOf('ballista') === 0 && bot.buildings.length === 0;
+    const defenceless = bot.countOf('ballista') === 0 && bot.countOf('pistol') === 0 && bot.buildings.length === 0;
+    const closest = nearestThreat(live, { x: Math.floor(bot.x), y: Math.floor(bot.y) }) ?? threat;
     if (weak || defenceless) {
       if (profile.usesShield && bot.shieldCooldown <= 0 && bot.shieldTimer <= 0) activateShield(ctx, bot);
-      setState(ctx, bot, 'ESCAPE_DANGER', cornerAwayFrom(ctx, room, monster));
+      setState(ctx, bot, 'ESCAPE_DANGER', cornerAwayFrom(ctx, room, closest ?? bot));
       return;
     }
     setState(ctx, bot, 'DEFEND_ROOM', defensiveCell(ctx, room));
@@ -316,8 +334,8 @@ function think(ctx: MatchContext, bot: Player, rng: () => number, profile: Diffi
   const reserve = goldReserve(bot, profile);
 
   // The minimum defence always comes first: a room with no turret dies.
-  if (bot.countOf('ballista') < profile.minTurrets && canAfford(bot, TOWERS.ballista.goldCost, 'gold')) {
-    if (tryBuild(ctx, bot, 'ballista', rng)) return;
+  if (bot.countOf('pistol') < profile.minTurrets) {
+    if (tryBuild(ctx, bot, 'pistol', rng)) return;
   }
 
   // Door levels unlock better beds and better technology.
@@ -347,8 +365,9 @@ function think(ctx: MatchContext, bot: Player, rng: () => number, profile: Diffi
     }
   }
 
-  if (bot.countOf('ballista') < profile.maxTurrets && bot.gold >= TOWERS.ballista.goldCost + reserve) {
-    if (tryBuild(ctx, bot, 'ballista', rng)) return;
+  const station = affordableStation(ctx, bot);
+  if (station && bot.countOf('pistol') + bot.turrets.length < profile.maxTurrets && bot.gold >= TOWERS[station].goldCost + reserve) {
+    if (tryBuild(ctx, bot, station, rng)) return;
   }
 
   const turret = bot.turrets.find((t) => !t.isMaxed && canAfford(bot, t.upgradeCost, 'gold'));
@@ -491,6 +510,28 @@ function defensiveCell(ctx: MatchContext, room: RoomDef): Cell | null {
   if (free.length === 0) return null;
   const anchor = room.doorAnchor;
   return free.reduce((best, cell) => (distanceToCell(anchor, cell) > distanceToCell(anchor, best) ? cell : best), free[0]);
+}
+
+/** Closest live enemy to a point, or null when the field is clear. */
+function nearestThreat(enemies: Enemy[], at: { x: number; y: number }): Enemy | null {
+  let best: Enemy | null = null;
+  let bestDistance = Infinity;
+  for (const enemy of enemies) {
+    if (!enemy.alive) continue;
+    const distance = Math.hypot(enemy.x - at.x, enemy.y - at.y);
+    if (distance < bestDistance) {
+      best = enemy;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** True when this enemy is standing inside the given room (or its doorway). */
+function withinRoom(ctx: MatchContext, enemy: Enemy, roomId: number): boolean {
+  const cell = cellOf(enemy);
+  const room = ctx.world.roomOf(cell.x, cell.y) ?? ctx.world.roomByDoorCell(cell.x, cell.y);
+  return room?.id === roomId;
 }
 
 /** The corner furthest from the hunter — used when running away. */

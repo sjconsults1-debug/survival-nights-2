@@ -25,6 +25,9 @@ export class Hud {
   private readonly dawnValue: HTMLElement;
   private readonly countdown: HTMLElement;
   private readonly countdownValue: HTMLElement;
+  private readonly nightLabel: HTMLElement;
+  private readonly horde: HTMLElement;
+  private readonly hordeValue: HTMLElement;
   private readonly notifications: HTMLElement;
   private readonly shieldButton: HTMLButtonElement;
   private readonly fixButton: HTMLButtonElement;
@@ -60,6 +63,9 @@ export class Hud {
     this.dawnValue = must(doc, 'dawn-value');
     this.countdown = must(doc, 'countdown');
     this.countdownValue = must(doc, 'countdown-value');
+    this.nightLabel = must(doc, 'night-label');
+    this.horde = must(doc, 'horde');
+    this.hordeValue = must(doc, 'horde-value');
     this.notifications = must(doc, 'notifications');
     this.shieldButton = must(doc, 'btn-shield') as HTMLButtonElement;
     this.fixButton = must(doc, 'btn-fix') as HTMLButtonElement;
@@ -82,6 +88,7 @@ export class Hud {
       this.roster,
       this.missionEl,
       this.dawn,
+      this.horde,
       this.notifications,
       this.actions,
       this.vitals,
@@ -106,13 +113,17 @@ export class Hud {
     this.syncActions(match);
   }
 
-  /** "Dawn 4:12" pill — the match's win condition countdown. */
+  /** Night clock: "Night 3 / 15" plus the seconds until dawn. */
   private syncDawn(match: Match): void {
-    const left = match.dawnIn;
+    const left = match.nightRemaining;
     const minutes = Math.floor(left / 60);
     const seconds = Math.floor(left % 60);
     this.dawnValue.textContent = `${minutes}:${String(seconds).padStart(2, '0')}`;
-    this.dawn.classList.toggle('urgent', left <= 60);
+    this.dawn.classList.toggle('urgent', left <= 15);
+    this.nightLabel.textContent = `Night ${match.night} / 15`;
+    this.hordeValue.textContent = String(match.aliveEnemies);
+    this.horde.classList.toggle('hot', match.aliveEnemies > 12);
+    this.horde.classList.remove('hidden');
   }
 
   private syncRoster(match: Match): void {
@@ -137,7 +148,10 @@ export class Hud {
       const slot = this.slots[index];
       slot.classList.toggle('dead', !player.alive);
       slot.classList.toggle('you', !player.isBot);
-      slot.classList.toggle('targeted', match.monster.targetIndex === index && match.monster.alive);
+      slot.classList.toggle(
+        'targeted',
+        player.alive && match.enemies.some((enemy) => enemy.alive && enemy.targetIndex === index),
+      );
       const tag = slot.querySelector('.tag');
       if (tag) tag.textContent = player.isBot ? player.name : 'You';
       this.drawPortrait(player, index);

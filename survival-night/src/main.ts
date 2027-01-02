@@ -14,7 +14,6 @@
 import './style.css';
 import { SIM_STEP, TILE } from './game/GameConfig';
 import { Match, type MoveInput } from './game/Match';
-import { doorOpenAt, solidObjectAt } from './systems/Collision';
 import type { Difficulty } from './game/GameConfig';
 import { KeyboardInput, VirtualJoystick, combineInputs } from './ui/Input';
 import type { Cell } from './game/World';
@@ -84,9 +83,8 @@ const keyboard = new KeyboardInput();
 const joystick = new VirtualJoystick(document, () => sfx.unlock());
 joystick.detectTouch();
 
-let clickTarget: Cell | null = null;
-let path: Cell[] = [];
-let pathAge = 0;
+let dragTimer = 0;
+let dragging = false;
 
 window.addEventListener('keydown', (event) => {
   const code = event.key.toLowerCase();
@@ -116,58 +114,18 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(code)) {
-    clickTarget = null;
-    path = [];
+    // Manual steering always cancels a mouse route.
+    match.clearRoute();
   }
 });
 
-function pathInput(dt: number): MoveInput {
-  if (!clickTarget) return { x: 0, y: 0 };
-  const human = match.human;
-  if (!human.alive) {
-    clickTarget = null;
-    return { x: 0, y: 0 };
-  }
-  const here = { x: Math.floor(human.x), y: Math.floor(human.y) };
-  if (here.x === clickTarget.x && here.y === clickTarget.y) {
-    clickTarget = null;
-    path = [];
-    return { x: 0, y: 0 };
-  }
-  pathAge -= dt;
-  if (pathAge <= 0) {
-    pathAge = 0.4;
-    path =
-      match.world.findPath(
-        here,
-        clickTarget,
-        (cell) => doorOpenAt(match, cell),
-        (cell) => solidObjectAt(match, cell),
-      ) ?? [];
-  }
-  while (path.length > 0) {
-    const node = path[0];
-    const centre = { x: node.x + 0.5, y: node.y + 0.5 };
-    if (Math.hypot(centre.x - human.x, centre.y - human.y) < 0.28) path.shift();
-    else break;
-  }
-  const node = path[0];
-  const target = node ? { x: node.x + 0.5, y: node.y + 0.5 } : { x: clickTarget.x + 0.5, y: clickTarget.y + 0.5 };
-  const dx = target.x - human.x;
-  const dy = target.y - human.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 0.05) return { x: 0, y: 0 };
-  return { x: dx / len, y: dy / len };
-}
-
-function currentInput(dt: number): MoveInput {
+/** The simulation owns mouse routing; keyboard/joystick cancel it. */
+function currentInput(_dt: number): MoveInput {
   const combined = combineInputs(joystick.vector(), keyboard.vector());
   if (combined.x !== 0 || combined.y !== 0) {
-    clickTarget = null;
-    path = [];
-    return combined;
+    match.clearRoute();
   }
-  return pathInput(dt);
+  return combined;
 }
 
 // ------------------------------------------------------------------ pointer
@@ -177,59 +135,97 @@ function handleTileClick(x: number, y: number, button: number): void {
   sfx.unlock();
   if (paused) return;
   hover = { x, y };
-  handleClick({ x, y });
-  void button;
+  handleClick({ x, y }, button);
+  dragging = button === 0;
+  dragTimer = 0;
+}
+
+function handleTileDrag(x: number, y: number): void {
+  if (paused || !dragging) return;
+  // 8-12 route requests per second: the survivor keeps walking while the
+  // pointer drags across tiles, but the A* is not re-run every frame.
+  if (dragTimer > 0) return;
+  dragTimer = 0.1;
+  const result = match.setRoute({ x, y });
+  if (!result.ok) return;
+  hover = { x, y };
+}
+
+function handleTileRelease(): void {
+  dragging = false;
 }
 
 function handleTileHover(x: number | null, y: number | null): void {
   hover = x === null || y === null ? null : { x, y };
 }
 
-function handleClick(cell: Cell): void {
+/**
+ * Click contract:
+ *  - LMB on a walkable tile: walk there (A* route, unreachable → message).
+ *  - LMB on the bed, a door or a station: open that panel instead of moving.
+ *  - RMB on an empty buildable tile of your own room: open the build menu.
+ *  - RMB anywhere else: explain, and never move the survivor.
+ */
+function handleClick(cell: Cell, button: number): void {
   const human = match.human;
   if (!human.alive) return;
   const room = match.world.roomById(human.roomId);
   const clickedRoom = match.world.roomOf(cell.x, cell.y);
   const ownsRoom = clickedRoom?.id === room.id;
-  const isDoor = room.doorCells.some((door) => door.x === cell.x && door.y === cell.y);
+  const isOwnDoor = room.doorCells.some((door) => door.x === cell.x && door.y === cell.y);
+  const building = human.buildingAt(cell);
 
-  if (ownsRoom) {
-    if (cell.x === room.bed.x && cell.y === room.bed.y) {
-      panels.openBed();
-      sfx.play('click');
-      return;
-    }
-    const building = human.buildingAt(cell);
+  if (button === 2) {
     if (building) {
       panels.openBuilding(building);
       sfx.play('click');
       return;
     }
-    panels.openBuild(cell);
-    sfx.play('click');
+    if (ownsRoom && !(cell.x === room.bed.x && cell.y === room.bed.y) && !isOwnDoor) {
+      if (match.world.isRoomInterior(room, cell.x, cell.y)) {
+        panels.openBuild(cell);
+        sfx.play('click');
+      } else {
+        match.notify('You can only build on the floor of your own room.', 'info');
+      }
+      return;
+    }
+    match.notify('Right-click your own floor to open the build menu.', 'info');
     return;
   }
 
-  if (isDoor) {
+  if (cell.x === room.bed.x && cell.y === room.bed.y) {
+    panels.openBed();
+    sfx.play('click');
+    return;
+  }
+  if (isOwnDoor) {
     panels.openDoor();
     sfx.play('click');
     return;
   }
-
-  if (clickedRoom) {
+  if (building) {
+    panels.openBuilding(building);
+    sfx.play('click');
+    return;
+  }
+  if (clickedRoom && !ownsRoom) {
     const owner = match.players.find((player) => player.roomId === clickedRoom.id);
-    if (owner && owner.index !== human.index) {
+    if (owner) {
       match.notify(`${clickedRoom.name} belongs to ${owner.name}.`, 'info');
       return;
     }
   }
-
   if (match.world.isFloor(cell.x, cell.y) && !match.world.isDoorCell(cell.x, cell.y)) {
-    clickTarget = cell;
-    path = [];
-    pathAge = 0;
+    const result = match.setRoute(cell);
+    if (!result.ok) {
+      match.notify(result.reason ?? 'You cannot walk there.', 'info');
+      return;
+    }
     panels.closeAll();
+    return;
   }
+  match.notify('There is no route to that tile.', 'info');
 }
 
 // ----------------------------------------------------------------- commands
@@ -282,8 +278,7 @@ function startMatch(): void {
   screens.hideResult();
   resultShown = false;
   paused = false;
-  clickTarget = null;
-  path = [];
+  match.clearRoute();
   keyboard.clear();
   joystick.reset();
   focusCamera();
@@ -328,7 +323,7 @@ function showLobby(): void {
 }
 
 function checkResult(): void {
-  if (match.state === 'playing' || resultShown) return;
+  if (match.state === 'playing' || match.state === 'intermission' || resultShown) return;
   resultShown = true;
   paused = true;
   panels.closeAll();
@@ -339,7 +334,7 @@ function checkResult(): void {
   recordMatch({
     victory: match.state === 'victory',
     survivalSeconds: match.time,
-    monstersFelled: match.monstersFelled,
+    monstersFelled: match.enemiesFelled,
   });
 }
 
@@ -350,6 +345,7 @@ let uiTimer = 0;
 
 /** Called by the Phaser scene once per rendered frame. */
 function tick(dt: number): void {
+  dragTimer = Math.max(0, dragTimer - dt);
   if (!paused) {
     accumulator += dt;
     let steps = 0;
@@ -386,6 +382,8 @@ const runtime: GameRuntime = {
   isLowQuality: () => panels.settings.quality === 'low',
   onTileClick: handleTileClick,
   onTileHover: handleTileHover,
+  onTileDrag: handleTileDrag,
+  onTileRelease: handleTileRelease,
   onReady: () => {
     rendererReady = true;
     const loading = document.getElementById('loading');
@@ -409,7 +407,9 @@ declare global {
     survivalNight?: {
       match: Match;
       tick: (dt: number) => void;
-      handleTileClick: (x: number, y: number) => void;
+      handleTileClick: (x: number, y: number, button?: number) => void;
+      handleTileDrag: (x: number, y: number) => void;
+      handleTileRelease: () => void;
       imageScale: number;
     };
   }
@@ -417,7 +417,9 @@ declare global {
 window.survivalNight = {
   match,
   tick,
-  handleTileClick: (x: number, y: number) => handleTileClick(x, y, 0),
+  handleTileClick: (x: number, y: number, button = 0) => handleTileClick(x, y, button),
+  handleTileDrag: (x: number, y: number) => handleTileDrag(x, y),
+  handleTileRelease: () => handleTileRelease(),
   imageScale: window.devicePixelRatio || 1,
 };
 

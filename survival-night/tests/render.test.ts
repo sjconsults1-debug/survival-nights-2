@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Match } from '../src/game/Match';
+import { Enemy } from '../src/entities/Enemy';
 import { Camera } from '../src/render/Camera';
 import { SceneRenderer } from '../src/render/SceneRenderer';
 import type { Ctx2D } from '../src/render/draw';
@@ -55,14 +56,12 @@ describe('world renderer', () => {
       .slice(0, 5);
     match.place('ballista', cells[0]);
     match.place('mimic', cells[1]);
-    match.summonMonster();
-    match.update(1 / 20, { x: 0, y: 0 });
-    match.monster.spawn();
-    match.monster.x = human.x + 1;
-    match.monster.y = human.y + 1;
+    match.waves.halted = true;
+    const enemy = new Enemy({ id: 'butcher', night: 5, x: human.x + 1, y: human.y + 1, isBoss: true });
+    enemy.state = 'hunting';
+    match.enemies.push(enemy);
     const svg = render(match, camera, renderer).toSvg();
-    expect(svg).toContain('Dream Hunter');
-    expect(svg).toContain('Lv.');
+    expect(svg).toContain('The Butcher');
     expect(svg).toContain('You');
     expect(count(svg, '<path')).toBeGreaterThan(150);
   });

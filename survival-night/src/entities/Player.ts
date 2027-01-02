@@ -63,6 +63,24 @@ export class Player {
   energyIndicatorTimer = 0;
   /** Set when the player opens their bed panel (used by the first mission). */
   bedInspected = false;
+
+  // ------------------------------------------------------------------- sleep
+  /**
+   * The human is asleep unless walking. Everything automatic (stations,
+   * purchases, upgrades, reloads) happens while they stay curled up.
+   */
+  sleeping = true;
+  /** 'night' | 'moving' | 'arrived' | 'safe' | 'hurt' — drives the pose. */
+  sleepReason: 'night' | 'moving' | 'arrived' | 'safe' | 'hurt' = 'night';
+  /** Seconds spent asleep, used by the breathing animation. */
+  sleepTimer = 0;
+  /** Grace period after being hurt before curling up again. */
+  wakeTimer = 0;
+  /** Mouse-route waypoints, walked one tile at a time. */
+  route: { x: number; y: number }[] = [];
+  routeGoal: { x: number; y: number } | null = null;
+  /** Seconds until the route is re-planned (throttles drag steering). */
+  routeCooldown = 0;
   /** Lifetime counters for the result screen. */
   totalGoldEarned = 0;
   buildingsBuilt = 0;

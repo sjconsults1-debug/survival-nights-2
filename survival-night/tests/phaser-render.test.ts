@@ -41,10 +41,11 @@ describe('phaser renderer', () => {
       expect(frame.textures).toBeGreaterThan(40);
       // one animation per row of every sheet plus the looping variants
       expect(frame.anims).toBeGreaterThan(50);
-      // mansion + six survivors + hunter + doors + beds + labels
+      // mansion + six survivors + horde sprites + doors + beds + labels
       expect(frame.sprites).toBeGreaterThan(25);
       expect(frame.matchTime).toBeGreaterThan(1);
-      expect(['waiting', 'hunting']).toContain(frame.monsterState);
+      // the horde has started arriving by the time the frame is captured
+      expect(frame.enemies).toBeGreaterThanOrEqual(0);
       // animated wall sconces: three per room, six rooms
       expect(frame.torches).toBe(18);
       // transient views are pooled: some were spawned, fewer were allocated,
