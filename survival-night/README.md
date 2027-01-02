@@ -93,6 +93,10 @@ npm install
 npm run dev          # http://localhost:5175
 ```
 
+> Fresh clone from the repository root? Run `npm run dev` there: it forwards to this app and
+> installs these dependencies if they are missing. `cd survival-night && vite` without
+> `npm install` fails with *Failed to resolve import "phaser"*.
+
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175

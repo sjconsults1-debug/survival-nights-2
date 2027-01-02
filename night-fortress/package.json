@@ -2,7 +2,7 @@
   "name": "night-fortress",
   "private": true,
   "version": "0.1.0",
-  "description": "Night Fortress — 3D survival tower defense (Phase 1: world, player, camera, physics)",
+  "description": "Night Fortress \u2014 3D survival tower defense (Phase 1: world, player, camera, physics)",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5174",
@@ -23,5 +23,8 @@
     "typescript": "^5.6.3",
     "vite": "^6.0.7",
     "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

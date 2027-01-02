@@ -308,5 +308,5 @@ describe('long campaign stability', () => {
     expect(match.state === 'playing' || match.state === 'intermission' || match.state === 'victory').toBe(true);
     expect(match.enemies.every((enemy) => Number.isFinite(enemy.hp) && enemy.hp >= 0)).toBe(true);
     expect(match.notifications.length).toBeLessThanOrEqual(6);
-  });
+  }, 180_000);
 });

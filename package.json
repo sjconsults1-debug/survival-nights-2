@@ -5,11 +5,17 @@
   "description": "Survival Nights \u2014 hybrid room-defence campaign (15 nights, six automatic weapon stations, six survivors)",
   "type": "module",
   "scripts": {
-    "setup:full": "npm install && npm --prefix survival-night install && npm --prefix night-fortress install",
+    "setup:full": "npm install && node tools/ensure-deps.mjs --all",
+    "predev": "node tools/ensure-deps.mjs",
     "dev": "npm --prefix survival-night run dev",
+    "prebuild": "node tools/ensure-deps.mjs",
     "build": "npm --prefix survival-night run build",
+    "prepreview": "node tools/ensure-deps.mjs",
     "preview": "npm --prefix survival-night run preview",
+    "pretest": "node tools/ensure-deps.mjs",
     "test": "npm --prefix survival-night run test",
+    "test:deps": "node --test \"tools/*.test.mjs\"",
+    "test:all": "npm run test:deps && npm run test:prototype && npm run test && npm run test:3d",
     "test:watch": "npm --prefix survival-night run test:watch",
     "dev:prototype": "vite --host 0.0.0.0 --port 5173",
     "build:prototype": "tsc --noEmit && vite build",
@@ -17,7 +23,8 @@
     "dev:3d": "npm --prefix night-fortress run dev",
     "build:3d": "npm --prefix night-fortress run build",
     "test:3d": "npm --prefix night-fortress run test",
-    "art": "vite-node tools/preview.ts"
+    "art": "vite-node tools/preview.ts",
+    "check:deps": "node tools/ensure-deps.mjs --all --check"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
@@ -26,5 +33,8 @@
     "typescript": "^5.6.3",
     "vite": "^6.0.7",
     "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }
