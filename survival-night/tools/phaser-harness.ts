@@ -13,7 +13,7 @@ import { createCanvas, type Canvas, type SKRSContext2D } from '@napi-rs/canvas';
 const VIEW_WIDTH = 420;
 const VIEW_HEIGHT = 760;
 
-interface NapiCanvasElement extends HTMLCanvasElement {
+export interface NapiCanvasElement extends HTMLCanvasElement {
   __napi?: { canvas: Canvas; ctx: SKRSContext2D };
 }
 
@@ -39,7 +39,7 @@ export interface RenderResult {
   destroy: () => void;
 }
 
-function installDom(): { dom: JSDOM; contexts: Map<HTMLCanvasElement, Canvas> } {
+export function installDom(): { dom: JSDOM; contexts: Map<HTMLCanvasElement, Canvas> } {
   const virtualConsole = new VirtualConsole();
   // jsdom has no window manager; Phaser's visibility handler calls focus().
   virtualConsole.on('jsdomError', () => undefined);

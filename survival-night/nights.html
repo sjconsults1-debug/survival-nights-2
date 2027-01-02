@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#05070b" />
+    <title>SURVIVAL NIGHTS — isometric survival</title>
+    <meta
+      name="description"
+      content="SURVIVAL NIGHTS: a 2.5D isometric survival game. Play Lone Survivor, Zombie Survival or Night Guard in the browser."
+    />
+    <link rel="stylesheet" href="/src/nights/style.css" />
+  </head>
+  <body class="nights-body">
+    <div id="app">
+      <div id="stage">
+        <div id="game" role="application" aria-label="Survival Nights game view"></div>
+
+        <!-- ============================ HUD ============================ -->
+        <div id="hud" class="hidden">
+          <div class="hud-corner hud-left">
+            <div class="vitals">
+              <div class="bar hp" title="Health">
+                <span id="hp-fill" class="fill"></span>
+                <em id="hp-text">100 / 100</em>
+              </div>
+              <div class="bar stamina" title="Stamina">
+                <span id="stamina-fill" class="fill"></span>
+              </div>
+              <div id="base-row" class="bar base hidden" title="Base integrity">
+                <span id="base-fill" class="fill"></span>
+                <em id="base-text">Base 900</em>
+              </div>
+            </div>
+            <div class="chips">
+              <span id="mode-chip" class="chip">Lone Survivor</span>
+              <span id="night-chip" class="chip">Night 1 / 10</span>
+              <span id="phase-chip" class="chip phase">Night</span>
+            </div>
+          </div>
+
+          <div class="hud-corner hud-right">
+            <div class="stat"><small>Enemies</small><b id="enemies-value">0</b></div>
+            <div class="stat"><small>Coins</small><b id="coins-value">0</b></div>
+            <div class="stat"><small>Score</small><b id="score-value">0</b></div>
+            <button id="btn-shop" class="icon-btn" type="button" title="Shop (B)">Shop</button>
+            <button id="btn-pause" class="icon-btn" type="button" title="Pause (Esc)">II</button>
+          </div>
+
+          <div id="progress-wrap" title="Night progress"><span id="progress-fill"></span></div>
+
+          <div class="hud-bottom-left">
+            <div class="weapon-card">
+              <span id="weapon-name">M1911 Sidearm</span>
+              <span id="weapon-ammo">12 / 60</span>
+              <span id="weapon-level" class="weapon-level">Lv 1</span>
+              <div id="reload-track" class="reload-track hidden"><span id="reload-fill"></span></div>
+            </div>
+            <div id="prompt" class="prompt hidden">Press E to collect</div>
+          </div>
+
+          <div class="hud-bottom-right">
+            <canvas id="minimap" width="196" height="196" aria-label="Minimap"></canvas>
+            <div id="objective" class="objective">Survive the night</div>
+          </div>
+
+          <div id="toast" class="toast hidden"></div>
+
+          <div id="touch-controls" class="hidden">
+            <div id="stick" class="stick"><div id="stick-knob" class="stick-knob"></div></div>
+            <div class="touch-buttons">
+              <button id="btn-fire" class="tbtn fire" type="button">FIRE</button>
+              <button id="btn-sprint" class="tbtn" type="button">RUN</button>
+              <button id="btn-reload" class="tbtn" type="button">RELOAD</button>
+              <button id="btn-interact" class="tbtn" type="button">GRAB</button>
+              <button id="btn-switch" class="tbtn" type="button">SWAP</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========================== SCREENS ========================== -->
+        <section id="screen-loading" class="screen">
+          <div class="panel-card centered">
+            <p class="eyebrow">A 2.5D isometric survival game</p>
+            <h1 class="logo">SURVIVAL<span>NIGHTS</span></h1>
+            <div class="load-track"><span id="load-fill"></span></div>
+            <p id="load-note" class="note">Carving the isometric tiles…</p>
+          </div>
+        </section>
+
+        <section id="screen-menu" class="screen hidden">
+          <div class="panel-card menu-card">
+            <p class="eyebrow">Three modes · One long night</p>
+            <h1 class="logo">SURVIVAL<span>NIGHTS</span></h1>
+            <p class="tagline">The city is gone. The dead are not.</p>
+            <div class="menu-stats">
+              <div><small>High score</small><b id="menu-best">0</b></div>
+              <div><small>Best night</small><b id="menu-night">–</b></div>
+              <div><small>Kills</small><b id="menu-kills">0</b></div>
+            </div>
+            <div class="menu-buttons">
+              <button id="btn-play" class="big-btn" type="button">Play</button>
+              <button id="btn-howto" class="ghost-btn" type="button">How to play</button>
+              <button id="btn-scores" class="ghost-btn" type="button">High scores</button>
+              <button id="btn-settings" class="ghost-btn" type="button">Settings</button>
+            </div>
+            <p class="note tiny">WASD / arrows · mouse aim · click to fire · Esc pause</p>
+          </div>
+        </section>
+
+        <section id="screen-modes" class="screen hidden">
+          <div class="panel-card wide">
+            <header class="screen-head">
+              <h2>Choose your night</h2>
+              <button class="close-btn" type="button" data-goto="screen-menu" aria-label="Back">✕</button>
+            </header>
+            <div id="mode-cards" class="mode-cards"></div>
+          </div>
+        </section>
+
+        <section id="screen-howto" class="screen hidden">
+          <div class="panel-card wide scrollable">
+            <header class="screen-head">
+              <h2>How to play</h2>
+              <button class="close-btn" type="button" data-back aria-label="Back">✕</button>
+            </header>
+            <div class="howto-grid">
+              <div>
+                <h3>Controls</h3>
+                <ul class="keys">
+                  <li><b>WASD / arrows</b><span>Move (accelerates, never slides)</span></li>
+                  <li><b>Mouse</b><span>Aim — the survivor always faces the cursor</span></li>
+                  <li><b>Left click / Space</b><span>Fire</span></li>
+                  <li><b>Shift</b><span>Sprint (drains stamina)</span></li>
+                  <li><b>R</b><span>Reload</span></li>
+                  <li><b>Q / 1–5</b><span>Switch weapon</span></li>
+                  <li><b>E</b><span>Pick up loot / interact</span></li>
+                  <li><b>B</b><span>Open the shop (pauses)</span></li>
+                  <li><b>Esc</b><span>Pause and resume</span></li>
+                </ul>
+                <h3>Touch</h3>
+                <ul class="keys">
+                  <li><b>Left half</b><span>Drag anywhere to walk</span></li>
+                  <li><b>Buttons</b><span>Fire, Run, Reload, Grab, Swap</span></li>
+                </ul>
+              </div>
+              <div>
+                <h3>The three modes</h3>
+                <ul class="keys">
+                  <li><b>Lone Survivor</b><span>Ten nights in a ruined plaza. Shop between waves, kill the boss every third night.</span></li>
+                  <li><b>Zombie Survival</b><span>Large district, day/night cycle. Loot crates for supplies; bring home 8 to win.</span></li>
+                  <li><b>Night Guard</b><span>Keep the generator alive for eight nights. Build barricades, spikes and turrets.</span></li>
+                </ul>
+                <h3>Survival rules</h3>
+                <ul class="keys">
+                  <li><b>Coins</b><span>Every kill pays. Night clears pay a bonus. Spend them or die rich.</span></li>
+                  <li><b>Between nights</b><span>You patch up 25 % health. Stamina refills.</span></li>
+                  <li><b>Supplies</b><span>Medkits heal, ammo crates refill reserve rounds.</span></li>
+                  <li><b>Bosses</b><span>Elites and Night Stalkers arrive on set nights — bring the rifle.</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-settings" class="screen hidden">
+          <div class="panel-card">
+            <header class="screen-head">
+              <h2>Settings</h2>
+              <button class="close-btn" type="button" data-back aria-label="Back">✕</button>
+            </header>
+            <div class="settings-body">
+              <label class="slider">
+                <span>Music <em id="music-value">50</em></span>
+                <input id="music-range" type="range" min="0" max="100" value="50" />
+              </label>
+              <label class="slider">
+                <span>Sound effects <em id="sfx-value">70</em></span>
+                <input id="sfx-range" type="range" min="0" max="100" value="70" />
+              </label>
+              <label class="toggle">
+                <span>Mute everything</span>
+                <input id="mute-toggle" type="checkbox" />
+              </label>
+              <label class="toggle">
+                <span>Graphics quality</span>
+                <select id="quality-select">
+                  <option value="high">High — fog, shadows, health bars</option>
+                  <option value="low">Low — fastest</option>
+                </select>
+              </label>
+              <label class="toggle">
+                <span>Touch controls</span>
+                <input id="touch-toggle" type="checkbox" checked />
+              </label>
+              <div class="button-row">
+                <button id="btn-fullscreen" class="ghost-btn" type="button">Fullscreen</button>
+                <button id="btn-reset" class="ghost-btn danger" type="button">Reset progress</button>
+              </div>
+              <p id="settings-note" class="note tiny">Progress and high scores are stored in this browser.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-scores" class="screen hidden">
+          <div class="panel-card wide">
+            <header class="screen-head">
+              <h2>High scores</h2>
+              <button class="close-btn" type="button" data-back aria-label="Back">✕</button>
+            </header>
+            <div id="score-table" class="score-table"></div>
+            <p class="note tiny">Scores are saved locally — no account, no server.</p>
+          </div>
+        </section>
+
+        <section id="screen-shop" class="screen hidden">
+          <div class="panel-card wide scrollable">
+            <header class="screen-head">
+              <h2>Shop</h2>
+              <div class="coin-chip"><i>◉</i><span id="shop-coins">0</span></div>
+              <button class="close-btn" type="button" data-close-shop aria-label="Close">✕</button>
+            </header>
+            <div class="tabs" id="shop-tabs">
+              <button class="tab active" data-tab="weapons" type="button">Weapons</button>
+              <button class="tab" data-tab="supplies" type="button">Supplies</button>
+              <button class="tab" data-tab="defence" type="button">Defence</button>
+            </div>
+            <div id="shop-body" class="card-grid"></div>
+            <p id="shop-note" class="note tiny">Buying pauses the game — you will not move.</p>
+          </div>
+        </section>
+
+        <section id="screen-upgrades" class="screen hidden">
+          <div class="panel-card wide scrollable">
+            <header class="screen-head">
+              <h2>Upgrades</h2>
+              <div class="coin-chip"><i>◉</i><span id="upgrade-coins">0</span></div>
+              <button class="close-btn" type="button" data-back aria-label="Close">✕</button>
+            </header>
+            <div id="upgrade-body" class="card-grid"></div>
+            <p class="note tiny">Weapons gain +22 % damage, +6 % range and reload 4 % faster per level.</p>
+          </div>
+        </section>
+
+        <section id="screen-pause" class="screen hidden">
+          <div class="panel-card">
+            <header class="screen-head">
+              <h2>Paused</h2>
+              <span id="pause-night" class="chip">Night 1</span>
+            </header>
+            <div class="menu-buttons">
+              <button id="btn-resume" class="big-btn" type="button">Resume</button>
+              <button id="btn-pause-shop" class="ghost-btn" type="button">Shop</button>
+              <button id="btn-pause-upgrades" class="ghost-btn" type="button">Upgrades</button>
+              <button id="btn-pause-settings" class="ghost-btn" type="button">Settings</button>
+              <button id="btn-pause-restart" class="ghost-btn" type="button">Restart run</button>
+              <button id="btn-pause-quit" class="ghost-btn danger" type="button">Abandon to menu</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-intermission" class="screen hidden">
+          <div class="panel-card">
+            <header class="screen-head">
+              <h2 id="inter-title">Night cleared</h2>
+              <span id="inter-night" class="chip">Night 1</span>
+            </header>
+            <p id="inter-text" class="note">You have a moment before the horde returns.</p>
+            <div class="stat-grid" id="inter-stats"></div>
+            <div class="menu-buttons">
+              <button id="btn-next-night" class="big-btn" type="button">Start next night</button>
+              <button id="btn-inter-shop" class="ghost-btn" type="button">Shop</button>
+              <button id="btn-inter-upgrades" class="ghost-btn" type="button">Upgrades</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-result" class="screen hidden">
+          <div class="panel-card">
+            <header class="screen-head">
+              <h2 id="result-title">You died</h2>
+              <span id="result-badge" class="chip">New high score</span>
+            </header>
+            <p id="result-reason" class="note">The horde got you on night 4.</p>
+            <div class="stat-grid" id="result-stats"></div>
+            <div class="menu-buttons">
+              <button id="btn-result-restart" class="big-btn" type="button">Play again</button>
+              <button id="btn-result-menu" class="ghost-btn" type="button">Main menu</button>
+            </div>
+          </div>
+        </section>
+
+        <div id="rotate-hint" class="rotate-hint hidden">Rotate your device for a wider view</div>
+      </div>
+    </div>
+    <script type="module" src="/src/nights/main.ts"></script>
+  </body>
+</html>

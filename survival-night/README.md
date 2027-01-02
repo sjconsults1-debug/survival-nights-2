@@ -1,4 +1,44 @@
-# Survival Night — playable room-defence match (Phaser 3)
+# Survival Night + SURVIVAL NIGHTS (Phaser 3)
+
+This Vite project now ships **two** complete games from one codebase:
+
+| Page | Game | What it is |
+| --- | --- | --- |
+| `/nights.html` | **SURVIVAL NIGHTS** | 2.5D isometric survival: three modes (*Lone Survivor*, *Zombie Survival*, *Night Guard*), animated survivors/zombies, shop + upgrade tree, bosses, day/night cycle, buildable defences, HUD with minimap, procedural music and SFX, `localStorage` progress |
+| `/index.html` | Survival Night | the six-room haunted-mansion defence match with five bots and the Dream Hunter (below) |
+
+```bash
+npm install
+npm run dev            # http://localhost:5175/nights.html  (SURVIVAL NIGHTS)
+                       # http://localhost:5175/             (room defence)
+npm test               # 227 tests: 77 for SURVIVAL NIGHTS, 150 for room defence
+npm run shot:nights    # re-render docs/nights-preview.png from the real Phaser scene
+```
+
+SURVIVAL NIGHTS is documented in full — modes, balance tables, simulation, rendering, interface,
+audio, persistence and the test map — in **[docs/NIGHTS.md](docs/NIGHTS.md)**.
+Everything it draws or plays is generated in code: no image, font or audio files, so it runs offline.
+
+### SURVIVAL NIGHTS controls
+
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Move | `WASD` / arrows | drag the left half of the screen |
+| Aim | mouse (the survivor always faces the cursor) | last touch point |
+| Fire | left click / `Space` | **FIRE** |
+| Sprint | `Shift` | **RUN** |
+| Reload | `R` | **RELOAD** |
+| Switch weapon | `Q` / `1`–`5` | **SWAP** |
+| Loot / interact | `E` | **GRAB** |
+| Shop | `B` or the HUD button | HUD button |
+| Pause | `Esc` or the HUD button | HUD button |
+
+Opening any screen releases held keys and zeroes the movement axes, so buying or upgrading can never
+move the survivor.
+
+---
+
+# Survival Night — playable room-defence match
 
 The full **Survival Night** match from the spec: you and five AI survivors each claim a room in a
 haunted mansion, sleep for gold, upgrade beds and doors, build turrets and workshops, and try to
@@ -27,7 +67,9 @@ survival-night/
 │  │                     SceneRenderer (headless preview renderer used by tools/ + tests)
 │  ├─ ui/                Hud · Panels · Screens · Input (keyboard + virtual joystick)
 │  └─ audio/Sfx.ts       synthesised blips + ambient drone (Web Audio)
-├─ tests/                150 tests (logic, animation state machine, renderer, UI, boot, Phaser interop + headless render, full match)
+├─ nights.html            SURVIVAL NIGHTS stage + HUD + every screen
+├─ src/nights/            SURVIVAL NIGHTS: core · data · sim · render · ui · audio  (see docs/NIGHTS.md)
+├─ tests/                227 tests — 150 room defence, 77 SURVIVAL NIGHTS
 ├─ tools/                canvas-svg.ts (Canvas2D→SVG recorder) · preview.ts (PNG shots)
 │                        sprites.ts (sprite-sheet exporter)
 └─ docs/                 preview-*.png (art shots) · sprites/*.png (532 frames) · ARCHITECTURE.md
@@ -47,10 +89,11 @@ npm run dev          # http://localhost:5175
 ```bash
 npm run build        # tsc --noEmit && vite build  → dist/  (offline-ready static files)
 npm run preview      # serves dist/ on :4175
-npm test             # 149 tests
+npm test             # 227 tests (150 room defence + 77 SURVIVAL NIGHTS)
 npm run shots        # re-render docs/preview-*.png from the shared painters
 npm run shot:phaser  # boot the REAL Phaser game headlessly → docs/phaser-preview.png
 npm run sprites      # re-export docs/sprites/*.png (9 sheets, 655 frames)
+npm run shot:nights  # boot SURVIVAL NIGHTS headlessly → docs/nights-preview.png
 ```
 
 `dist/` is a static bundle: serve it from any web server (`npm run preview`, nginx, GitHub Pages…)

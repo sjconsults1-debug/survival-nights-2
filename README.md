@@ -1,4 +1,37 @@
-# Survival Nights — playable prototype
+# Survival Nights — playable games
+
+Two complete games live in this repo.
+
+## SURVIVAL NIGHTS — the 2.5D isometric survival game (`survival-night/`)
+
+A full game with **three modes** — *Lone Survivor*, *Zombie Survival* and *Night Guard* — rendered in
+2.5D isometric on Phaser 3, with animated survivors and zombies, a shop and upgrade tree, bosses,
+day/night cycles, buildable defences, a HUD with minimap, procedural music/SFX and `localStorage`
+progress. Every texture, animation frame and sound is generated in code: no asset files, no CDN, no
+backend.
+
+```bash
+cd survival-night
+npm install
+npm run dev            # http://localhost:5175/nights.html
+```
+
+```bash
+npm run build          # → dist/ (index.html = room defence, nights.html = SURVIVAL NIGHTS)
+npm test               # 227 tests, including 77 for SURVIVAL NIGHTS
+npm run shot:nights    # re-render docs/nights-preview.png from the real scene
+```
+
+![SURVIVAL NIGHTS](survival-night/docs/nights-preview.png)
+
+Controls: `WASD`/arrows to move, mouse to aim, click or `Space` to fire, `Shift` sprint, `R` reload,
+`Q`/`1`–`5` swap weapon, `E` loot, `B` shop, `Esc` pause. On touch, drag the left half of the screen to
+walk and use the on-screen FIRE / RUN / RELOAD / GRAB / SWAP buttons.
+
+Read the full design, balance tables, architecture and test map in
+[`survival-night/docs/NIGHTS.md`](survival-night/docs/NIGHTS.md).
+
+## Survival Night — the room-defence prototype
 
 A browser-playable prototype of the **room-based survival tower-defense** loop from the
 *Survival Night: Room Escape* design blueprint in this repo (see
@@ -25,7 +58,7 @@ See [`survival-night/docs/ARCHITECTURE.md`](survival-night/docs/ARCHITECTURE.md)
 cd survival-night
 npm install
 npm run dev          # http://localhost:5175
-npm test             # 150 tests  (incl. a full 1-human + 5-bot match)
+npm test             # 227 tests  (150 room defence + 77 SURVIVAL NIGHTS)
 npm run sprites      # re-export docs/sprites/*.png (655 animation frames)
 ```
 
