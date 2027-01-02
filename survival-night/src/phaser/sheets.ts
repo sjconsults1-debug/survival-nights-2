@@ -12,9 +12,9 @@
  */
 
 import { SURVIVORS } from '../game/GameConfig';
-import { actorPose, type ActorState, type Facing, type MonsterState } from '../render/anim';
+import { actorPose, type ActorState, type MonsterState } from '../render/anim';
 import { drawHunter, drawSurvivor } from '../render/actors';
-import { HUNTER_CELL, HUNTER_ROWS, SHEET_COLUMNS, SURVIVOR_CELL, SURVIVOR_ROWS } from './anim-map';
+import { HUNTER_CELL, HUNTER_ROWS, parseRowName, SHEET_COLUMNS, SURVIVOR_CELL, SURVIVOR_ROWS } from './anim-map';
 import type { Ctx2D } from '../render/draw';
 
 export interface SheetCanvas {
@@ -66,9 +66,8 @@ const HUNTER_SCALE = 1.35;
 export function paintSurvivorSheet(ctx: Ctx2D, index: number): void {
   const look = SURVIVORS[index];
   SURVIVOR_ROWS.forEach((row, rowIndex) => {
+    const { state, facing } = parseRowName(row.name);
     for (let column = 0; column < row.frames; column++) {
-      const facing = (row.name.startsWith('walk-') ? row.name.slice(5) : 'down') as Facing;
-      const state = (row.name.startsWith('walk-') ? 'walk' : row.name) as ActorState;
       const time = (column + 0.5) / row.frames;
       drawFrame({
         ctx,
@@ -79,7 +78,7 @@ export function paintSurvivorSheet(ctx: Ctx2D, index: number): void {
         groundRatio: 0.82,
         paint: (inner) => {
           inner.scale(SURVIVOR_SCALE, SURVIVOR_SCALE);
-          drawSurvivor(inner, look, actorPose(state, column, time), facing, {});
+          drawSurvivor(inner, look, actorPose(state as ActorState, column, time), facing, {});
         },
       });
     }
@@ -88,9 +87,8 @@ export function paintSurvivorSheet(ctx: Ctx2D, index: number): void {
 
 export function paintHunterSheet(ctx: Ctx2D): void {
   HUNTER_ROWS.forEach((row, rowIndex) => {
+    const { state, facing } = parseRowName(row.name);
     for (let column = 0; column < row.frames; column++) {
-      const facing = (row.name.startsWith('walk-') ? row.name.slice(5) : 'down') as Facing;
-      const state = (row.name.startsWith('walk-') ? 'walk' : row.name) as MonsterState;
       drawFrame({
         ctx,
         column,
@@ -100,7 +98,7 @@ export function paintHunterSheet(ctx: Ctx2D): void {
         groundRatio: 0.8,
         paint: (inner) => {
           inner.scale(HUNTER_SCALE, HUNTER_SCALE);
-          drawHunter(inner, { state, frame: column, frames: row.frames }, facing, {});
+          drawHunter(inner, { state: state as MonsterState, frame: column, frames: row.frames }, facing, {});
         },
       });
     }

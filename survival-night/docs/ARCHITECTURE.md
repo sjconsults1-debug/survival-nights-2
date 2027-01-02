@@ -56,12 +56,14 @@ Nothing is loaded from disk or network. `src/phaser/textures.ts` bakes:
 | Texture | Source | Notes |
 | --- | --- | --- |
 | `mansion` | `render/paint.ts` (`paintMansion`) | whole 45×32 map painted once into one canvas, then drawn under the sprites |
-| `survivor-0…5` | `phaser/sheets.ts` `paintSurvivorSheet` | 8 columns × 10 rows, 48×56 cells, 68 frames |
-| `hunter` | `phaser/sheets.ts` `paintHunterSheet` | 8 columns × 12 rows, 88×96 cells, 78 frames |
+| `survivor-0…5` | `phaser/sheets.ts` `paintSurvivorSheet` | 8 columns × 16 rows, 48×56 cells, 111 frames |
+| `hunter` | `phaser/sheets.ts` `paintHunterSheet` | 8 columns × 16 rows, 88×96 cells, 111 frames |
 | `bed-1…6` | `render/paint.ts` `paintBedSprite` | one per bed tier |
 | `door-{level}-{intact\|damaged\|broken}` | `paint.ts` door painter | 5 levels × 3 states |
 | `building-{type}-{1..3}` | `paint.ts` building painters | animated turret/bow/radar/hammer parts |
-| `glow` | radial gradient | shield aura, hunter level-up aura |
+| `torch` | `phaser/textures.ts` `bakeTorchTexture` | sconce flame, one per wall torch (18) |
+| `pellet` | `phaser/textures.ts` `bakePelletTexture` | turret projectiles (pooled) |
+| `glow` | radial gradient | shield aura, hunter level-up aura, impact puffs |
 
 Sheets are added with `textures.addCanvas(key, canvas)` followed by one `texture.add(index, 0, col*w,
 row*h, w, h)` per cell. That numbering is what makes `anims.generateFrameNumbers(sheetKey, {start,
@@ -76,12 +78,40 @@ sprites`). One art source, three outputs.
 
 `src/phaser/anim-map.ts` is the contract between simulation states and sheet rows:
 
-* `SURVIVOR_ROWS` — idle, walk-down, walk-up, walk-left, walk-right, build, repair, hurt, victory,
-  eliminated (10 rows).
-* `HUNTER_ROWS` — spawn, idle, walk-×4, doorAttack, cast, hurt, levelUp, retreat, defeat (12 rows).
-* `rowForActorState(state)` / `rowForHunterState(state)` pick the row; `frameRange(rowIndex, row)`
-  gives `{ start, end }` = `row*8 … row*8 + frames - 1`.
+* `SURVIVOR_ROWS` (16) — idle, walk-×4, run-×4, attack, build, upgrade, repair, hurt, victory,
+  eliminated.
+* `HUNTER_ROWS` (16) — spawn, idle, walk-×4, run-×4, doorAttack, cast, hurt, levelUp, retreat, defeat.
+* `rowForActorState(state)` / `rowForHunterState(state)` pick the row (`run` → `run-{facing}`);
+  `parseRowName()` is the inverse and is what the painters use, so adding a row can never silently
+  break state inference; `frameRange(rowIndex, row)` gives `{ start, end }` = `row*8 … row*8 + frames - 1`.
 * `animKey(sheetKey, row)` = `"sheetKey:row"`, so the same lookup works for all six survivors.
+* `animPlan()` returns every `{ sheetKey, row, frames, fps, loop }` that `BootScene` registers.
+
+## Animation state machine
+
+`src/phaser/anim-state.ts` is the only place that decides which clip plays. It has no Phaser import,
+so it is unit-tested in Node (`tests/anim-state.test.ts`) without a renderer.
+
+```
+survivor: eliminated > victory > hurt > repair > upgrade > build > attack(cornered) > run/walk > idle
+hunter:   defeat > levelUp > spawn > cast > hurt > retreat > doorAttack > run(chasing)/walk > idle
+```
+
+Inputs are plain facts from the simulation (`speed`, `moving`, `action`, `hp`, `cornered`,
+`eliminated`, `victory`, `retreating`, `chasing`, …). Two consequences worth keeping:
+
+* `PlayScene` calls `sprite.play(key, true)` **only** when the key string changes, so nothing
+  restarts on a timer and nothing flickers. `isOneShot(state)` marks clips that must not be re-entered
+  mid-play; they hold their last frame.
+* `locomotionTimeScale(state, speed, reference)` = `clamp(speed / reference, 0.6, 1.8)` is applied to
+  the animator for walk/run only, which keeps the stride locked to real movement instead of letting
+  the feet slide.
+
+Positions are delta-time driven: `main.ts` accumulates real elapsed time and steps the simulation at a
+fixed 20 Hz, so gameplay is frame-rate independent. Because 20 Hz arrives in 3-frame jumps at 60 fps,
+the renderer chases the simulated position with `smoothTo()` (`1 - e^(-rate·dt)`) and snaps when the
+gap exceeds `SNAP_DISTANCE` (teleport/respawn). Sprite facing is taken from actual travel when the
+actor is moving, so bots never strafe sideways.
 
 Animation frame counts come from `src/render/anim.ts` (`ACTOR_ANIMS`, `MONSTER_ANIMS`), which is
 unit-tested against the spec and reused by the sprite-sheet exporter, so the exported PNGs and the

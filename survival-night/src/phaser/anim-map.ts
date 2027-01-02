@@ -3,48 +3,79 @@
  *
  * Deliberately free of Phaser imports so the naming, row layout and frame
  * ranges can be unit-tested in Node (see `tests/phaser.test.ts`).
+ *
+ * Sheet layout: one row per animation, `SHEET_COLUMNS` frames per row, frame
+ * index = `row * SHEET_COLUMNS + column`. Directional states (`walk`, `run`)
+ * get one row per facing.
  */
 
-import { ACTOR_ANIMS, MONSTER_ANIMS, type ActorState, type Facing, type MonsterState } from '../render/anim';
+import {
+  ACTOR_ANIMS,
+  DIRECTIONAL_ACTOR_STATES,
+  DIRECTIONAL_MONSTER_STATES,
+  MONSTER_ANIMS,
+  type ActorState,
+  type Facing,
+  type MonsterState,
+} from '../render/anim';
 
 export interface SheetRow {
-  /** Animation name inside the sheet. */
+  /** Animation name inside the sheet, e.g. `walk-left` or `doorAttack`. */
   name: string;
   frames: number;
   fps: number;
   loop: boolean;
+  /** Which animation state this row plays. */
+  state: ActorState | MonsterState;
 }
 
 export const SHEET_COLUMNS = 8;
 
-/** Survivor sheet rows, in draw order. Frame index = row * 8 + column. */
-export const SURVIVOR_ROWS: SheetRow[] = [
-  { name: 'idle', frames: ACTOR_ANIMS.idle.frames, fps: ACTOR_ANIMS.idle.fps, loop: true },
-  { name: 'walk-down', frames: ACTOR_ANIMS.walk.frames, fps: ACTOR_ANIMS.walk.fps, loop: true },
-  { name: 'walk-up', frames: ACTOR_ANIMS.walk.frames, fps: ACTOR_ANIMS.walk.fps, loop: true },
-  { name: 'walk-left', frames: ACTOR_ANIMS.walk.frames, fps: ACTOR_ANIMS.walk.fps, loop: true },
-  { name: 'walk-right', frames: ACTOR_ANIMS.walk.frames, fps: ACTOR_ANIMS.walk.fps, loop: true },
-  { name: 'build', frames: ACTOR_ANIMS.build.frames, fps: ACTOR_ANIMS.build.fps, loop: true },
-  { name: 'repair', frames: ACTOR_ANIMS.repair.frames, fps: ACTOR_ANIMS.repair.fps, loop: true },
-  { name: 'hurt', frames: ACTOR_ANIMS.hurt.frames, fps: ACTOR_ANIMS.hurt.fps, loop: false },
-  { name: 'victory', frames: ACTOR_ANIMS.victory.frames, fps: ACTOR_ANIMS.victory.fps, loop: true },
-  { name: 'eliminated', frames: ACTOR_ANIMS.eliminated.frames, fps: ACTOR_ANIMS.eliminated.fps, loop: false },
-];
+const FACINGS: Facing[] = ['down', 'up', 'left', 'right'];
 
-export const HUNTER_ROWS: SheetRow[] = [
-  { name: 'spawn', frames: MONSTER_ANIMS.spawn.frames, fps: MONSTER_ANIMS.spawn.fps, loop: false },
-  { name: 'idle', frames: MONSTER_ANIMS.idle.frames, fps: MONSTER_ANIMS.idle.fps, loop: true },
-  { name: 'walk-down', frames: MONSTER_ANIMS.walk.frames, fps: MONSTER_ANIMS.walk.fps, loop: true },
-  { name: 'walk-up', frames: MONSTER_ANIMS.walk.frames, fps: MONSTER_ANIMS.walk.fps, loop: true },
-  { name: 'walk-left', frames: MONSTER_ANIMS.walk.frames, fps: MONSTER_ANIMS.walk.fps, loop: true },
-  { name: 'walk-right', frames: MONSTER_ANIMS.walk.frames, fps: MONSTER_ANIMS.walk.fps, loop: true },
-  { name: 'doorAttack', frames: MONSTER_ANIMS.doorAttack.frames, fps: MONSTER_ANIMS.doorAttack.fps, loop: true },
-  { name: 'cast', frames: MONSTER_ANIMS.cast.frames, fps: MONSTER_ANIMS.cast.fps, loop: true },
-  { name: 'hurt', frames: MONSTER_ANIMS.hurt.frames, fps: MONSTER_ANIMS.hurt.fps, loop: false },
-  { name: 'levelUp', frames: MONSTER_ANIMS.levelUp.frames, fps: MONSTER_ANIMS.levelUp.fps, loop: false },
-  { name: 'retreat', frames: MONSTER_ANIMS.retreat.frames, fps: MONSTER_ANIMS.retreat.fps, loop: true },
-  { name: 'defeat', frames: MONSTER_ANIMS.defeat.frames, fps: MONSTER_ANIMS.defeat.fps, loop: false },
-];
+function rowsFrom<T extends string>(
+  states: readonly T[],
+  table: Record<T, { frames: number; fps: number; loop: boolean }>,
+  directional: readonly T[],
+): SheetRow[] {
+  const rows: SheetRow[] = [];
+  for (const state of states) {
+    const def = table[state];
+    if (directional.includes(state)) {
+      for (const facing of FACINGS) {
+        rows.push({
+          name: `${state}-${facing}`,
+          frames: def.frames,
+          fps: def.fps,
+          loop: def.loop,
+          state: state as unknown as ActorState | MonsterState,
+        });
+      }
+    } else {
+      rows.push({
+        name: state,
+        frames: def.frames,
+        fps: def.fps,
+        loop: def.loop,
+        state: state as unknown as ActorState | MonsterState,
+      });
+    }
+  }
+  return rows;
+}
+
+/** Survivor sheet rows, in draw order. Frame index = row * 8 + column. */
+export const SURVIVOR_ROWS: SheetRow[] = rowsFrom<ActorState>(
+  ['idle', 'walk', 'run', 'attack', 'build', 'upgrade', 'repair', 'hurt', 'victory', 'eliminated'],
+  ACTOR_ANIMS,
+  DIRECTIONAL_ACTOR_STATES,
+);
+
+export const HUNTER_ROWS: SheetRow[] = rowsFrom<MonsterState>(
+  ['spawn', 'idle', 'walk', 'run', 'doorAttack', 'cast', 'hurt', 'levelUp', 'retreat', 'defeat'],
+  MONSTER_ANIMS,
+  DIRECTIONAL_MONSTER_STATES,
+);
 
 export const SURVIVOR_CELL = { width: 48, height: 56 };
 export const HUNTER_CELL = { width: 88, height: 96 };
@@ -60,14 +91,13 @@ export function animKey(sheetKey: string, rowName: string): string {
   return `${sheetKey}:${rowName}`;
 }
 
+/** Row name for an actor state (directional states append the facing). */
 export function rowForActorState(state: ActorState, facing: Facing): string {
-  if (state === 'walk') return `walk-${facing}`;
-  return state;
+  return DIRECTIONAL_ACTOR_STATES.includes(state) ? `${state}-${facing}` : state;
 }
 
 export function rowForHunterState(state: MonsterState, facing: Facing): string {
-  if (state === 'walk') return `walk-${facing}`;
-  return state;
+  return DIRECTIONAL_MONSTER_STATES.includes(state) ? `${state}-${facing}` : state;
 }
 
 /** Rows a sheet needs, in frame order. */
@@ -85,6 +115,14 @@ export function sheetSize(sheet: 'survivor' | 'hunter'): { width: number; height
   const rows = rowsFor(sheet).length;
   const cell = sheet === 'survivor' ? SURVIVOR_CELL : HUNTER_CELL;
   return { width: SHEET_COLUMNS * cell.width, height: rows * cell.height };
+}
+
+/** Parses a row name back into its state and facing (used by the painters). */
+export function parseRowName(name: string): { state: string; facing: Facing } {
+  const dash = name.lastIndexOf('-');
+  if (dash === -1) return { state: name, facing: 'down' };
+  const facing = name.slice(dash + 1) as Facing;
+  return { state: name.slice(0, dash), facing };
 }
 
 /** Every animation the boot scene has to register. */

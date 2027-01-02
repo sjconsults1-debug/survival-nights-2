@@ -6,6 +6,8 @@ import {
   bakeDoorTextures,
   bakeGlowTexture,
   bakeMansion,
+  bakePelletTexture,
+  bakeTorchTexture,
 } from './textures';
 import { animKey, animPlan, frameRange } from './anim-map';
 import type { GameRuntime } from './runtime';
@@ -27,6 +29,8 @@ export class BootScene extends Phaser.Scene {
     bakeDoorTextures(this);
     bakeBuildingTextures(this);
     bakeGlowTexture(this);
+    bakeTorchTexture(this);
+    bakePelletTexture(this);
 
     // one Phaser animation per sheet row: frame indices come from the layout
     for (const { sheetKey, row, rowIndex } of animPlan()) {

@@ -32,7 +32,7 @@ describe('phaser renderer', () => {
   let frame: RenderResult;
 
   it('boots the real game and renders a frame', async () => {
-    frame = await renderGameFrame({ seconds: 3 });
+    frame = await renderGameFrame({ seconds: 5 });
     try {
       expect(frame.width).toBe(420);
       expect(frame.height).toBe(760);
@@ -45,6 +45,13 @@ describe('phaser renderer', () => {
       expect(frame.sprites).toBeGreaterThan(25);
       expect(frame.matchTime).toBeGreaterThan(1);
       expect(['waiting', 'hunting']).toContain(frame.monsterState);
+      // animated wall sconces: three per room, six rooms
+      expect(frame.torches).toBe(18);
+      // transient views are pooled: some were spawned, fewer were allocated,
+      // and the pool received views back
+      expect(frame.fx.spawned).toBeGreaterThan(0);
+      expect(frame.fx.created).toBeLessThanOrEqual(frame.fx.spawned);
+      expect(frame.fx.released).toBeGreaterThan(0);
       expect(await colourCount(frame.png)).toBeGreaterThan(24);
     } finally {
       frame?.destroy();

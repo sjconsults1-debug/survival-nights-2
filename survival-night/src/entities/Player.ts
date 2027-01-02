@@ -43,8 +43,8 @@ export class Player {
   facing: Facing = 'down';
   moving = false;
   animTime = 0;
-  /** 'build' while placing/upgrading, so the character plays the hammer animation. */
-  action: 'build' | 'repair' | null = null;
+  /** Looping work animation: placing, upgrading or channelling a repair. */
+  action: 'build' | 'upgrade' | 'repair' | null = null;
   actionTimer = 0;
 
   /** Brief red flash when the hunter lands a hit (render only). */

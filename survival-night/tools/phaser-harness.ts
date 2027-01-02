@@ -31,6 +31,8 @@ export interface RenderResult {
   textures: number;
   anims: number;
   sprites: number;
+  torches: number;
+  fx: { spawned: number; created: number; released: number; pooled: number };
   matchTime: number;
   monsterState: string;
   players: number;
@@ -271,7 +273,11 @@ export async function renderGameFrame(options: RenderOptions = {}): Promise<Rend
   // let the match run, then render a few frames so the scene is fully populated
   await new Promise((resolveTick) => window.setTimeout(resolveTick, (options.seconds ?? 6) * 1000));
 
-  const scene = game.scene.getScene('PlayScene');
+  const scene = game.scene.getScene('PlayScene') as unknown as {
+    children: { list: unknown[] };
+    debugCounts?: () => { torches: number; pooled: number; fx: { spawned: number; created: number; released: number } };
+  };
+  const counts = scene.debugCounts?.();
 
   if (!backer) throw new Error('no backing canvas captured for the game canvas');
   const png = backer.toBuffer('image/png');
@@ -282,6 +288,13 @@ export async function renderGameFrame(options: RenderOptions = {}): Promise<Rend
     textures: game.textures.getTextureKeys().length,
     anims: (game.anims as unknown as { anims: Map<string, unknown> }).anims.size,
     sprites: scene.children.list.length,
+    torches: counts?.torches ?? 0,
+    fx: {
+      spawned: counts?.fx.spawned ?? 0,
+      created: counts?.fx.created ?? 0,
+      released: counts?.fx.released ?? 0,
+      pooled: counts?.pooled ?? 0,
+    },
     matchTime: match.time,
     monsterState: match.monster.state,
     players: match.players.length,

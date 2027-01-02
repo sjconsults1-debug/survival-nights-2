@@ -161,6 +161,39 @@ export function bakeBuildingTextures(scene: Phaser.Scene): void {
 }
 
 /** A soft radial light used for sconces, the Moon well and the hunter's aura. */
+/** Small flame used by the animated wall sconces. */
+export const TORCH_TEXTURE = 'torch';
+/** Soft pellet used by turret projectiles. */
+export const PELLET_TEXTURE = 'pellet';
+
+export function bakeTorchTexture(scene: Phaser.Scene): void {
+  bake(scene, TORCH_TEXTURE, 12, 16, (ctx) => {
+    const gradient = ctx.createRadialGradient(6, 8, 1, 6, 8, 7);
+    gradient.addColorStop(0, 'rgba(255, 246, 214, 0.95)');
+    gradient.addColorStop(0.45, 'rgba(255, 190, 96, 0.85)');
+    gradient.addColorStop(1, 'rgba(224, 96, 42, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.quadraticCurveTo(12, 8, 6, 15);
+    ctx.quadraticCurveTo(0, 8, 6, 0);
+    ctx.fill();
+  });
+}
+
+export function bakePelletTexture(scene: Phaser.Scene): void {
+  bake(scene, PELLET_TEXTURE, 8, 8, (ctx) => {
+    const gradient = ctx.createRadialGradient(4, 4, 0.5, 4, 4, 4);
+    gradient.addColorStop(0, 'rgba(255, 250, 226, 1)');
+    gradient.addColorStop(0.6, 'rgba(255, 214, 138, 0.9)');
+    gradient.addColorStop(1, 'rgba(255, 180, 90, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(4, 4, 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
 export function bakeGlowTexture(scene: Phaser.Scene): void {
   const size = 128;
   bake(scene, 'glow', size, size, (ctx) => {

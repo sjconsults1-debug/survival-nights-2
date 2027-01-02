@@ -16,7 +16,7 @@ import {
 } from '../src/phaser/anim-map';
 import { paintHunterSheet, paintSurvivorSheet, sheetFrameCount } from '../src/phaser/sheets';
 import { SvgCanvas } from '../tools/canvas-svg';
-import { MONSTER_STATE_ORDER } from '../src/render/anim';
+import { ACTOR_STATE_ORDER, MONSTER_STATE_ORDER } from '../src/render/anim';
 import type { Ctx2D } from '../src/render/draw';
 
 /**
@@ -28,26 +28,42 @@ import type { Ctx2D } from '../src/render/draw';
 
 describe('spritesheet layout', () => {
   it('packs every survivor animation into one grid', () => {
-    expect(SURVIVOR_ROWS).toHaveLength(10);
+    // idle, walk ×4, run ×4, attack, build, upgrade, repair, hurt, victory, eliminated
+    expect(SURVIVOR_ROWS).toHaveLength(16);
     const totalFrames = sheetFrameCount(SURVIVOR_ROWS);
-    expect(totalFrames).toBe(10 * SHEET_COLUMNS);
+    expect(totalFrames).toBe(16 * SHEET_COLUMNS);
     const size = sheetSize('survivor');
     expect(size.width).toBe(SURVIVOR_CELL.width * SHEET_COLUMNS);
     expect(size.height).toBe(SURVIVOR_CELL.height * SURVIVOR_ROWS.length);
   });
 
-  it('gives each survivor row the frame count the spec asks for', () => {
-    const byName = Object.fromEntries(SURVIVOR_ROWS.map((row) => [row.name, row.frames]));
-    expect(byName.idle).toBe(4);
-    expect(byName['walk-down']).toBe(8);
-    expect(byName['walk-up']).toBe(8);
-    expect(byName['walk-left']).toBe(8);
-    expect(byName['walk-right']).toBe(8);
-    expect(byName.build).toBe(6);
-    expect(byName.repair).toBe(6);
-    expect(byName.hurt).toBe(4);
-    expect(byName.victory).toBe(8);
-    expect(byName.eliminated).toBe(8);
+  it('gives each survivor row the frame count and rate the spec asks for', () => {
+    const byName = Object.fromEntries(SURVIVOR_ROWS.map((row) => [row.name, row]));
+    const frames = Object.fromEntries(SURVIVOR_ROWS.map((row) => [row.name, row.frames]));
+    const fps = Object.fromEntries(SURVIVOR_ROWS.map((row) => [row.name, row.fps]));
+
+    expect(frames.idle).toBe(4);
+    expect(fps.idle).toBe(6);
+    for (const facing of ['down', 'up', 'left', 'right'] as const) {
+      expect(frames[`walk-${facing}`]).toBe(8);
+      expect(fps[`walk-${facing}`]).toBe(12);
+      expect(frames[`run-${facing}`]).toBe(8);
+      expect(fps[`run-${facing}`]).toBe(16);
+    }
+    expect(frames.attack).toBe(6);
+    expect(fps.attack).toBe(12);
+    expect(frames.repair).toBe(6);
+    expect(fps.repair).toBe(10);
+    expect(frames.hurt).toBe(3);
+    expect(fps.hurt).toBe(12);
+    expect(frames.eliminated).toBe(8);
+    expect(fps.eliminated).toBe(10);
+    expect(frames.victory).toBe(8);
+    expect(frames.upgrade).toBe(6);
+    expect(frames.build).toBe(6);
+    // one-shots must not loop
+    expect(byName.hurt?.loop).toBe(false);
+    expect(byName.eliminated?.loop).toBe(false);
   });
 
   it('packs the hunter states', () => {
@@ -58,6 +74,10 @@ describe('spritesheet layout', () => {
       'walk-up',
       'walk-left',
       'walk-right',
+      'run-down',
+      'run-up',
+      'run-left',
+      'run-right',
       'doorAttack',
       'cast',
       'hurt',
@@ -92,11 +112,13 @@ describe('spritesheet layout', () => {
 });
 
 describe('state → animation mapping', () => {
-  it('uses the facing variant for walking and plain rows otherwise', () => {
+  it('uses the facing variant for walking/running and plain rows otherwise', () => {
     expect(rowForActorState('walk', 'left')).toBe('walk-left');
+    expect(rowForActorState('run', 'up')).toBe('run-up');
     expect(rowForActorState('idle', 'left')).toBe('idle');
     expect(rowForActorState('repair', 'up')).toBe('repair');
     expect(rowForHunterState('walk', 'right')).toBe('walk-right');
+    expect(rowForHunterState('run', 'left')).toBe('run-left');
     expect(rowForHunterState('doorAttack', 'down')).toBe('doorAttack');
     expect(rowForHunterState('cast', 'up')).toBe('cast');
   });
@@ -104,7 +126,7 @@ describe('state → animation mapping', () => {
   it('only references rows that exist in the sheet', () => {
     const actorRows = new Set(SURVIVOR_ROWS.map((row) => row.name));
     for (const facing of ['down', 'up', 'left', 'right'] as const) {
-      for (const state of ['idle', 'walk', 'build', 'repair', 'hurt', 'victory', 'eliminated'] as const) {
+      for (const state of ACTOR_STATE_ORDER) {
         expect(actorRows.has(rowForActorState(state, facing))).toBe(true);
       }
     }
@@ -114,6 +136,7 @@ describe('state → animation mapping', () => {
     }
     for (const facing of ['up', 'left', 'right'] as const) {
       expect(hunterRows.has(rowForHunterState('walk', facing))).toBe(true);
+      expect(hunterRows.has(rowForHunterState('run', facing))).toBe(true);
     }
   });
 });
@@ -124,9 +147,9 @@ describe('sheet painting', () => {
     paintSurvivorSheet(canvas as unknown as Ctx2D, 0);
     const svg = canvas.toSvg();
     expect(svg.length).toBeGreaterThan(5000);
-    // 4 + 8 + 8 + 8 + 8 + 6 + 6 + 4 + 8 + 8 frames are all drawn
+    // every row's frames are painted, not just the first animation
     const frames = SURVIVOR_ROWS.reduce((sum, row) => sum + row.frames, 0);
-    expect(frames).toBe(68);
+    expect(frames).toBe(111);
   });
 
   it('draws every hunter state including the spell circle', () => {

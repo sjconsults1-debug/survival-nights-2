@@ -163,6 +163,8 @@ export function upgradeBuilding(ctx: MatchContext, player: Player, buildingId: n
 
   spend(player, cost, currency);
   building.upgrade();
+  player.action = 'upgrade';
+  player.actionTimer = 0.9;
   ctx.effects.burst('build', building.cell.x + 0.5, building.cell.y + 0.5, 1, 0.5);
   player.clampResources();
   return { ok: true, message: `${building.name} ready` };
@@ -188,6 +190,8 @@ export function upgradeBed(ctx: MatchContext, player: Player): ActionResult {
   const cost = player.bed.upgradeCost;
   player.gold -= cost;
   player.bed.upgrade();
+  player.action = 'upgrade';
+  player.actionTimer = 0.9;
   const room = ctx.world.roomById(player.roomId);
   ctx.effects.burst('build', room.bed.x + 0.5, room.bed.y + 0.5, 1, 0.5);
   ctx.effects.text(room.bed.x + 0.5, room.bed.y - 0.4, `${player.bed.name}`, 1.6);
@@ -200,6 +204,8 @@ export function upgradeDoor(ctx: MatchContext, player: Player): ActionResult {
   if (!check.ok) return { ok: false, reason: check.reason };
   player.gold -= player.door.upgradeCost;
   player.door.upgrade();
+  player.action = 'upgrade';
+  player.actionTimer = 0.9;
   const anchor = ctx.world.roomById(player.roomId).doorAnchor;
   ctx.effects.burst('build', anchor.x + 0.5, anchor.y + 0.5, 1, 0.5);
   player.clampResources();
