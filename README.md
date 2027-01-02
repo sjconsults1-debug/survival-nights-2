@@ -67,6 +67,35 @@ npm test             # 264 tests  (185 hybrid campaign + 79 SURVIVAL NIGHTS)
 Root scripts route `dev` / `build` / `test` / `preview` to `survival-night/`; the old 2D canvas
 prototype and the 3D build keep their own commands (`dev:prototype`, `dev:3d`).
 
+## First run (fresh clone, Codespaces, CI)
+
+```bash
+npm install          # root tooling (vite, vitest, jsdom, resvg…)
+npm run dev          # installs the app's own deps if missing, then starts :5175
+```
+
+Each app has its own `package.json`; the game's dependencies (Phaser) live in
+`survival-night/node_modules`, **not** in the root one. `npm run dev`, `npm run build` and `npm test`
+run `tools/ensure-deps.mjs` first, which installs `survival-night` dependencies when they are missing.
+`npm run setup:full` installs everything up front (root + survival-night + night-fortress), and
+`npm run check:deps` only reports.
+
+**If you see**
+
+```
+[plugin:vite:import-analysis] Failed to resolve import "phaser" from "survival-night/src/phaser/game.ts"
+```
+
+you started a server without the app's dependencies. Two ways to fix it:
+
+```bash
+npm --prefix survival-night install   # or: npm run setup:full
+npm run dev                           # → http://localhost:5175/
+```
+
+Running `vite` directly at the repository root serves the **old 2D prototype** on :5173; its
+`/survival-night/` path now answers with a pointer to the right command instead of a broken import.
+
 ![Horde campaign](survival-night/docs/horde-preview.png)
 ![Room defence](survival-night/docs/preview-02-defence.png)
 ![Survivor walk cycle](survival-night/docs/sprites/survivor-you.png)
